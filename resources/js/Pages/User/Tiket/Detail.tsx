@@ -9,9 +9,17 @@ import { TicketWorkHoursNotice, type WorkHoursInfo } from '@/Components/TicketWo
 import { TicketEditHistory } from '@/Components/TicketEditHistory';
 import { TicketAttachmentList, type Attachment } from '@/Components/TicketAttachmentList';
 import { formatDateId, formatTicketId } from '@/lib/utils';
-import { LocalAttachmentImage, MAX_ATTACHMENT_BYTES, fitEditedAttachment } from '@/lib/localAttachment';
+import {
+  LocalAttachmentImage,
+  MAX_TICKET_ATTACHMENTS,
+  TICKET_ATTACHMENT_ACCEPT,
+  extractPastedFiles,
+  fitEditedAttachment,
+  hasDraggedFiles,
+  validateTicketAttachments,
+} from '@/lib/localAttachment';
 import { AttachmentViewer } from '@/Components/AttachmentViewer';
-import { ArrowLeft, XCircle, Eye, CheckCircle2, Clock, Paperclip, Info, MessageSquare } from 'lucide-react';
+import { ArrowLeft, XCircle, Eye, CheckCircle2, Clock, Paperclip, Info, MessageSquare, UploadCloud } from 'lucide-react';
 import { TicketChatBox } from '@/Components/TicketChatBox';
 import { CsatDialog } from '@/Components/CsatDialog';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
@@ -51,6 +59,8 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
  const [previewFile, setPreviewFile] = useState<AttachmentSelection | null>(null);
  const [replyAttachmentWarning, setReplyAttachmentWarning] = useState<string>('');
  const [revAttachmentWarning, setRevAttachmentWarning] = useState<string>('');
+ const [draggingDropzone, setDraggingDropzone] = useState<'rev' | 'reply' | null>(null);
+ const dragDepthRef = useRef<{ rev: number; reply: number }>({ rev: 0, reply: 0 });
  const attachmentDialogRef = useRef<HTMLDialogElement>(null);
  const editSessionRef = useRef<AbortController | null>(null);
  const [tab, setTab] = useState('chat');
@@ -186,6 +196,57 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
    attachmentDialogRef.current.close();
  };
 
+ const appendFormAttachments = (form: AttachmentSelection['form'], incoming: File[]) => {
+   if (incoming.length === 0) return;
+
+   const isReply = form === 'reply';
+   const existing = isReply ? replyData.general_attachments : revData.general_attachments;
+   const setData = isReply ? setReplyData : setRevData;
+   const setWarning = isReply ? setReplyAttachmentWarning : setRevAttachmentWarning;
+
+   const { nextFiles, addedCount, warning } = validateTicketAttachments(incoming, existing);
+
+   if (addedCount > 0) {
+     setData('general_attachments', nextFiles);
+   }
+
+   setWarning(warning);
+ };
+
+ const createDropHandlers = (form: AttachmentSelection['form'], disabled: boolean) => ({
+   onDragEnter: (e: React.DragEvent<HTMLLabelElement>) => {
+     if (disabled || !hasDraggedFiles(e.dataTransfer)) return;
+     e.preventDefault();
+     e.stopPropagation();
+     dragDepthRef.current[form] += 1;
+     setDraggingDropzone(form);
+   },
+   onDragOver: (e: React.DragEvent<HTMLLabelElement>) => {
+     if (disabled || !hasDraggedFiles(e.dataTransfer)) return;
+     e.preventDefault();
+     e.stopPropagation();
+     e.dataTransfer.dropEffect = 'copy';
+   },
+   onDragLeave: (e: React.DragEvent<HTMLLabelElement>) => {
+     if (disabled || !hasDraggedFiles(e.dataTransfer)) return;
+     e.preventDefault();
+     e.stopPropagation();
+     dragDepthRef.current[form] = Math.max(0, dragDepthRef.current[form] - 1);
+
+     if (dragDepthRef.current[form] === 0) {
+       setDraggingDropzone((prev) => (prev === form ? null : prev));
+     }
+   },
+   onDrop: (e: React.DragEvent<HTMLLabelElement>) => {
+     if (disabled || !hasDraggedFiles(e.dataTransfer)) return;
+     e.preventDefault();
+     e.stopPropagation();
+     dragDepthRef.current[form] = 0;
+     setDraggingDropzone((prev) => (prev === form ? null : prev));
+     appendFormAttachments(form, Array.from(e.dataTransfer.files || []));
+   },
+ });
+
  const renderAttachments = (form: AttachmentSelection['form']) => {
    const isReply = form === 'reply';
    const attachments = isReply ? replyData.general_attachments : revData.general_attachments;
@@ -193,7 +254,9 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
    const warning = isReply ? replyAttachmentWarning : revAttachmentWarning;
    const setWarning = isReply ? setReplyAttachmentWarning : setRevAttachmentWarning;
 
-   return attachments.length > 0 && (
+   if (attachments.length === 0 && !warning) return null;
+
+   return (
      <div className="mt-2 space-y-2">
        {attachments.map((file, index) => {
          const isImage = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(file.name);
@@ -392,47 +455,71 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                }} className="space-y-4">
                  <div className="space-y-2">
                    <label className="text-sm font-medium">Catatan Revisi <span className="text-red-500">*</span></label>
-                   <textarea className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm min-h-[100px]" value={revData.catatan} onChange={e => setRevData('catatan', e.target.value)} placeholder="Tuliskan bagian mana yang perlu direvisi..." required />
+                   <textarea
+                     className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm min-h-[100px]"
+                     value={revData.catatan}
+                     onChange={e => setRevData('catatan', e.target.value)}
+                     onPaste={(e) => {
+                       const pastedFiles = extractPastedFiles(e.clipboardData);
+
+                       if (pastedFiles.length > 0) {
+                         appendFormAttachments('rev', pastedFiles);
+
+                         if (!e.clipboardData.getData('text/plain')) {
+                           e.preventDefault();
+                         }
+                       }
+                     }}
+                     placeholder="Tuliskan bagian mana yang perlu direvisi..."
+                     required
+                   />
                    {errorsRev.catatan && <p className="text-red-500 text-sm">{errorsRev.catatan}</p>}
                  </div>
                  <div className="space-y-2">
-                   <label className="text-sm font-medium">Lampiran Pendukung Revisi (Opsional)</label>
-                   <p className="text-xs text-slate-500">Maks. 3 file, 3MB/file.</p>
-                   <div className="flex items-center gap-3">
-                     <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-sm font-medium cursor-pointer transition-colors border border-blue-200">
-                       <Paperclip className="w-4 h-4" />
-                       <span>Pilih Berkas</span>
-                       <input
-                         type="file"
-                         multiple
-                         accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.csv"
-                         className="hidden"
-                         onChange={e => {
-                           const files = Array.from(e.target.files || []);
-
-                           if (revData.general_attachments.length + files.length > 3) { alert('Maksimal hanya 3 lampiran.');
-
- return; }
-
-                           const validFiles = files.filter(f => { if (f.size > MAX_ATTACHMENT_BYTES) { alert(`${f.name} melebihi 3MB.`);
-
- return false; }
-
- return true; });
-
-                           setRevData('general_attachments', [...revData.general_attachments, ...validFiles]);
-
-                           if (validFiles.length > 0) setRevAttachmentWarning('');
-                           e.target.value = '';
-                         }}
-                       />
-                     </label>
+                   <div className="flex items-center justify-between gap-2">
+                     <label className="text-sm font-medium">Lampiran Pendukung Revisi (Opsional)</label>
                      <span className="text-xs text-slate-500">
-                       {revData.general_attachments.length > 0
-                         ? `${revData.general_attachments.length} berkas dipilih`
-                         : 'Belum ada berkas yang dipilih'}
+                       {revData.general_attachments.length}/{MAX_TICKET_ATTACHMENTS} berkas dipilih
                      </span>
                    </div>
+                   <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, PDF, DOC, DOCX, XLS, XLSX, CSV).</p>
+                   {(() => {
+                     const isLimitReached = revData.general_attachments.length >= MAX_TICKET_ATTACHMENTS;
+                     const isDraggingRev = draggingDropzone === 'rev';
+
+                     return (
+                       <label
+                         {...createDropHandlers('rev', isLimitReached)}
+                         className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center transition-colors ${
+                           isLimitReached
+                             ? 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
+                             : isDraggingRev
+                               ? 'border-blue-500 bg-blue-50/70 text-blue-700 ring-2 ring-blue-200 cursor-pointer'
+                               : 'border-slate-300 bg-slate-50/60 text-slate-600 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer'
+                         }`}
+                       >
+                         <UploadCloud className={`w-5 h-5 ${isDraggingRev ? 'text-blue-600' : 'text-slate-400'}`} />
+                         <span className="text-sm font-medium">
+                           {isLimitReached
+                             ? `Batas maksimal ${MAX_TICKET_ATTACHMENTS} berkas tercapai`
+                             : isDraggingRev
+                               ? 'Lepas file atau gambar di sini'
+                               : 'Klik untuk pilih berkas atau seret & lepas di sini'}
+                         </span>
+                         <input
+                           type="file"
+                           multiple
+                           accept={TICKET_ATTACHMENT_ACCEPT}
+                           disabled={isLimitReached}
+                           className="hidden"
+                           onChange={e => {
+                             appendFormAttachments('rev', Array.from(e.target.files || []));
+                             e.target.value = '';
+                           }}
+                         />
+                       </label>
+                     );
+                   })()}
                    {errorsRev.general_attachments && <p className="text-red-500 text-sm">{errorsRev.general_attachments}</p>}
                    {renderAttachments('rev')}
                  </div>
@@ -641,51 +728,71 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                    }} className="space-y-4">
                      <div className="space-y-2">
                        <label className="text-sm font-medium">Catatan <span className="text-red-500">*</span></label>
-                       <textarea className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm min-h-[100px]" value={replyData.catatan} onChange={e => setReplyData('catatan', e.target.value)} placeholder="Tulis balasan kamu di sini..." required />
+                       <textarea
+                         className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm min-h-[100px]"
+                         value={replyData.catatan}
+                         onChange={e => setReplyData('catatan', e.target.value)}
+                         onPaste={(e) => {
+                           const pastedFiles = extractPastedFiles(e.clipboardData);
+
+                           if (pastedFiles.length > 0) {
+                             appendFormAttachments('reply', pastedFiles);
+
+                             if (!e.clipboardData.getData('text/plain')) {
+                               e.preventDefault();
+                             }
+                           }
+                         }}
+                         placeholder="Tulis balasan kamu di sini..."
+                         required
+                       />
                        {errorsReply.catatan && <p className="text-red-500 text-sm">{errorsReply.catatan}</p>}
                      </div>
                      <div className="space-y-2">
-                       <label className="text-sm font-medium">Lampiran Tambahan (Opsional)</label>
-                       <p className="text-xs text-slate-500">Maks. 3 file, 3MB/file (JPG, PNG, PDF, DOC, DOCX).</p>
-                       <div className="flex items-center gap-3">
-                         <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-sm font-medium cursor-pointer transition-colors border border-blue-200">
-                           <Paperclip className="w-4 h-4" />
-                           <span>Pilih Berkas</span>
-                           <input
-                             type="file"
-                             multiple
-                             accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.csv"
-                             className="hidden"
-                             onChange={e => {
-                               const files = Array.from(e.target.files || []);
-
-                               if (replyData.general_attachments.length + files.length > 3) {
-                                 alert('Maksimal hanya 3 lampiran.');
-
-                                 return;
-                               }
-
-                               const validFiles = files.filter(f => {
-                                 if (f.size > MAX_ATTACHMENT_BYTES) { alert(`${f.name} melebihi 3MB.`);
-
- return false; }
-
-                                 return true;
-                               });
-
-                               setReplyData('general_attachments', [...replyData.general_attachments, ...validFiles]);
-
-                               if (validFiles.length > 0) setReplyAttachmentWarning('');
-                               e.target.value = '';
-                             }}
-                           />
-                         </label>
+                       <div className="flex items-center justify-between gap-2">
+                         <label className="text-sm font-medium">Lampiran Tambahan (Opsional)</label>
                          <span className="text-xs text-slate-500">
-                           {replyData.general_attachments.length > 0
-                             ? `${replyData.general_attachments.length} berkas dipilih`
-                             : 'Belum ada berkas yang dipilih'}
+                           {replyData.general_attachments.length}/{MAX_TICKET_ATTACHMENTS} berkas dipilih
                          </span>
                        </div>
+                       <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, PDF, DOC, DOCX, XLS, XLSX, CSV).</p>
+                       {(() => {
+                         const isLimitReached = replyData.general_attachments.length >= MAX_TICKET_ATTACHMENTS;
+                         const isDraggingReply = draggingDropzone === 'reply';
+
+                         return (
+                           <label
+                             {...createDropHandlers('reply', isLimitReached)}
+                             className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center transition-colors ${
+                               isLimitReached
+                                 ? 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
+                                 : isDraggingReply
+                                   ? 'border-blue-500 bg-blue-50/70 text-blue-700 ring-2 ring-blue-200 cursor-pointer'
+                                   : 'border-slate-300 bg-slate-50/60 text-slate-600 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer'
+                             }`}
+                           >
+                             <UploadCloud className={`w-5 h-5 ${isDraggingReply ? 'text-blue-600' : 'text-slate-400'}`} />
+                             <span className="text-sm font-medium">
+                               {isLimitReached
+                                 ? `Batas maksimal ${MAX_TICKET_ATTACHMENTS} berkas tercapai`
+                                 : isDraggingReply
+                                   ? 'Lepas file atau gambar di sini'
+                                   : 'Klik untuk pilih berkas atau seret & lepas di sini'}
+                             </span>
+                             <input
+                               type="file"
+                               multiple
+                               accept={TICKET_ATTACHMENT_ACCEPT}
+                               disabled={isLimitReached}
+                               className="hidden"
+                               onChange={e => {
+                                 appendFormAttachments('reply', Array.from(e.target.files || []));
+                                 e.target.value = '';
+                               }}
+                             />
+                           </label>
+                         );
+                       })()}
                        {errorsReply.general_attachments && <p className="text-red-500 text-sm">{errorsReply.general_attachments}</p>}
                        {renderAttachments('reply')}
                      </div>

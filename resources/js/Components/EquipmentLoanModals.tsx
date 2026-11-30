@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import axios from 'axios';
 import { Check, CheckCircle2, Info, Loader2, PackageCheck, Paperclip, Search, Upload, UserCheck, X } from 'lucide-react';
@@ -6,6 +6,7 @@ import Swal from 'sweetalert2';
 import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import { formatTicketId } from '@/lib/utils';
+import { hasDraggedFiles } from '@/lib/localAttachment';
 
 export type EquipmentCondition = 'baik' | 'tidak_lengkap' | 'rusak';
 
@@ -161,11 +162,10 @@ function LoanAttachmentUploader({
   inputId: string;
 }) {
   const [warning, setWarning] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
+  const dragDepthRef = useRef(0);
 
-  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const picked = Array.from(e.target.files || []);
-    e.target.value = '';
-
+  const addFiles = (picked: File[]) => {
     if (picked.length === 0) return;
 
     const accepted: File[] = [...files];
@@ -196,9 +196,50 @@ function LoanAttachmentUploader({
     setWarning(issues.length > 0 ? issues[0] : '');
   };
 
+  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    addFiles(picked);
+  };
+
   const removeFileAt = (idx: number) => {
     onChange(files.filter((_, i) => i !== idx));
     setWarning('');
+  };
+
+  const isLimitReached = files.length >= MAX_LOAN_FILES;
+
+  const handleDragEnter = (e: React.DragEvent<HTMLLabelElement>) => {
+    if (isLimitReached || !hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLLabelElement>) => {
+    if (isLimitReached || !hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLLabelElement>) => {
+    if (isLimitReached || !hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+
+    if (dragDepthRef.current === 0) setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLLabelElement>) => {
+    if (isLimitReached || !hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDragging(false);
+    addFiles(Array.from(e.dataTransfer.files || []));
   };
 
   return (
@@ -215,24 +256,32 @@ function LoanAttachmentUploader({
 
       <label
         htmlFor={inputId}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
         className={`flex items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-2.5 text-xs transition-colors cursor-pointer ${
-          files.length >= MAX_LOAN_FILES
+          isLimitReached
             ? 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
-            : 'border-slate-300 bg-slate-50/70 text-slate-600 hover:border-sky-400 hover:bg-sky-50/50'
+            : isDragging
+              ? 'border-sky-500 bg-sky-50 text-sky-700 ring-2 ring-sky-200'
+              : 'border-slate-300 bg-slate-50/70 text-slate-600 hover:border-sky-400 hover:bg-sky-50/50'
         }`}
       >
         <Upload className="w-3.5 h-3.5 shrink-0" />
         <span>
-          {files.length >= MAX_LOAN_FILES
+          {isLimitReached
             ? 'Batas maksimal 3 file tercapai'
-            : 'Pilih foto kondisi atau dokumen (.jpg, .png, .webp, .pdf, .doc, .docx, .xls, .xlsx, .csv)'}
+            : isDragging
+              ? 'Lepas foto atau dokumen di sini'
+              : 'Klik atau seret & lepas foto/dokumen di sini (.jpg, .png, .webp, .pdf, .doc, .docx, .xls, .xlsx, .csv)'}
         </span>
         <input
           id={inputId}
           type="file"
           multiple
           accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.csv"
-          disabled={files.length >= MAX_LOAN_FILES}
+          disabled={isLimitReached}
           onChange={handleFilePick}
           className="hidden"
         />

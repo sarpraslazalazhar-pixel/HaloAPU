@@ -12,13 +12,14 @@ interface PaginationLink {
 
 interface PaginationProps {
  links: PaginationLink[];
+ className?: string;
 }
 
-export function Pagination({ links }: PaginationProps) {
+export function Pagination({ links, className }: PaginationProps) {
  if (!links || links.length <= 3) return null;
 
  return (
- <div className="flex items-center justify-center gap-1 mt-4">
+ <div className={cn('flex items-center justify-center gap-1 mt-4', className)}>
  {links.map((link, i) => {
  if (link.label.includes('Previous')) {
  return link.url ? (

@@ -3,11 +3,19 @@ import axios from 'axios';
 import { useForm, usePage } from '@inertiajs/react';
 import {
   Send, Paperclip, MessageSquare, Clock, Pencil,
-  ExternalLink, X, Loader2, FileSpreadsheet, FileText
+  ExternalLink, X, Loader2, FileSpreadsheet, FileText, UploadCloud
 } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
 import { formatDateId } from '@/lib/utils';
-import { LocalAttachmentImage, MAX_ATTACHMENT_BYTES, fitEditedAttachment } from '@/lib/localAttachment';
+import {
+  LocalAttachmentImage,
+  MAX_TICKET_ATTACHMENTS,
+  TICKET_ATTACHMENT_ACCEPT,
+  extractPastedFiles,
+  fitEditedAttachment,
+  hasDraggedFiles,
+  validateTicketAttachments,
+} from '@/lib/localAttachment';
 import { AttachmentViewer } from '@/Components/AttachmentViewer';
 import ImageEditorModal from '@/Components/FormBuilder/ImageEditorModal';
 import { subscribe, type TicketEvents, type TicketLogEntry } from '@/lib/realtime';
@@ -85,6 +93,8 @@ export function TicketChatBox({
   const [previewFile, setPreviewFile] = useState<File | null>(null);
   const [attachmentWarning, setAttachmentWarning] = useState('');
   const [editSession, setEditSession] = useState<AbortController | null>(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const dragDepthRef = useRef(0);
 
   useEffect(() => {
     if (previewFile) attachmentDialogRef.current?.showModal();
@@ -329,9 +339,79 @@ export function TicketChatBox({
     'Pemohon Tiket';
 
   const isClosed = ['solve', 'selesai', 'reject', 'dibatalkan'].includes(String(ticket.status || '').toLowerCase());
+  const canAttachFiles = canReply && !isClosed && !processing;
+
+  useEffect(() => {
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+  }, [ticket.id, canAttachFiles]);
+
+  const appendAttachmentFiles = (incoming: File[]) => {
+    if (incoming.length === 0) return;
+
+    const { nextFiles, addedCount, warning } = validateTicketAttachments(incoming, data.general_attachments);
+
+    if (addedCount > 0) {
+      setData('general_attachments', nextFiles);
+    }
+
+    setAttachmentWarning(warning);
+  };
+
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canAttachFiles || !hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canAttachFiles || !hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canAttachFiles || !hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFiles(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canAttachFiles || !hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    appendAttachmentFiles(Array.from(e.dataTransfer.files || []));
+  };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col h-[650px] max-h-[85vh]">
+    <div
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className="relative bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col h-[650px] max-h-[85vh]"
+    >
+      {isDraggingFiles && canAttachFiles && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-sky-500 bg-sky-50/90 p-6 text-center backdrop-blur-[1px]">
+          <div className="rounded-full bg-sky-100 p-3 text-sky-600 shadow-xs">
+            <UploadCloud className="h-7 w-7" />
+          </div>
+          <p className="text-sm font-semibold text-sky-900">Lepas file atau gambar di sini</p>
+          <p className="text-xs text-sky-700">
+            Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, PDF, DOC, DOCX, XLS, XLSX, CSV)
+          </p>
+        </div>
+      )}
       {/* Header Chat */}
       <div className="px-4 py-3 bg-slate-50/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5">
@@ -731,7 +811,7 @@ export function TicketChatBox({
                 })}
               </div>
             )}
-            {data.general_attachments.length > 0 && attachmentWarning && (
+            {attachmentWarning && (
               <p role="status" className="text-red-500 text-[11px]">{attachmentWarning}</p>
             )}
 
@@ -744,29 +824,10 @@ export function TicketChatBox({
                 <input
                   type="file"
                   multiple
-                  accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.csv"
+                  accept={TICKET_ATTACHMENT_ACCEPT}
                   className="hidden"
                   onChange={(e) => {
-                    const files = Array.from(e.target.files || []);
-
-                    if (data.general_attachments.length + files.length > 3) {
-                      alert('Maksimal hanya 3 lampiran.');
-
-                      return;
-                    }
-
-                    const validFiles = files.filter((f) => {
-                      if (f.size > MAX_ATTACHMENT_BYTES) {
-                        alert(`${f.name} melebihi 3MB.`);
-
-                        return false;
-                      }
-
-                      return true;
-                    });
-
-                    setData('general_attachments', [...data.general_attachments, ...validFiles]);
-                    setAttachmentWarning('');
+                    appendAttachmentFiles(Array.from(e.target.files || []));
                     e.target.value = '';
                   }}
                 />
@@ -776,9 +837,20 @@ export function TicketChatBox({
                 <textarea
                   rows={2}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white resize-none transition-colors"
-                  placeholder="Ketik balasan untuk pengguna mobile... (tekan Shift+Enter untuk baris baru)"
+                  placeholder="Ketik balasan atau seret & lepas gambar/file di sini... (Shift+Enter untuk baris baru)"
                   value={data.catatan}
                   onChange={(e) => setData('catatan', e.target.value)}
+                  onPaste={(e) => {
+                    const pastedFiles = extractPastedFiles(e.clipboardData);
+
+                    if (pastedFiles.length > 0) {
+                      appendAttachmentFiles(pastedFiles);
+
+                      if (!e.clipboardData.getData('text/plain')) {
+                        e.preventDefault();
+                      }
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();

@@ -13,6 +13,7 @@ import {
  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/Components/ui/alert-dialog';
 import { Badge } from '@/Components/ui/badge';
+import { Pagination } from '@/Components/Pagination';
 import { motion } from 'framer-motion';
 
 interface Role {
@@ -52,8 +53,8 @@ interface PaginatedData {
  data: Admin[];
  total: number;
  per_page: number;
- from: number;
- to: number;
+ from: number | null;
+ to: number | null;
  current_page: number;
  last_page: number;
  links: { url: string | null; label: string; active: boolean }[];
@@ -403,7 +404,14 @@ export default function ManajemenOperatorIndex({ admins, roles, subUnits, units,
  </tbody>
  </table>
  </div>
- {/* Pagination placeholder if needed */}
+ {admins.total > 0 && (
+ <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-border/40">
+ <span className="text-sm text-muted-foreground">
+ Menampilkan {admins.from ?? 0}–{admins.to ?? 0} dari {admins.total} operator
+ </span>
+ <Pagination links={admins.links} className="mt-0" />
+ </div>
+ )}
  </CardContent>
  </Card>
  </div>

@@ -27,7 +27,7 @@ class AdminManagementController extends Controller
             $query->whereHas('roles', fn ($q) => $q->where('name', $role));
         }
 
-        $admins = $query->latest()->paginate(15);
+        $admins = $query->latest()->latest('id')->paginate(15)->withQueryString();
         $roles = \Spatie\Permission\Models\Role::where('guard_name', 'admin')->select('id', 'name')->get();
         $subUnits = \App\Models\SubUnit::with('unit:id,nama_unit')->select('id', 'unit_id', 'nama_layanan')->get();
         $units = \App\Models\Unit::aktif()->select('id', 'nama_unit')->orderBy('nama_unit')->get();

@@ -25,6 +25,7 @@ import {
   Search,
   Eye,
   Bot,
+  UploadCloud,
 } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -40,8 +41,28 @@ import { AttachmentViewer } from '@/Components/AttachmentViewer';
 import type { TicketRoomSummary } from './ConversationList';
 import { useChatSound } from '@/hooks/useChatSound';
 import { subscribe, type ChatEvents } from '@/lib/realtime';
+import {
+  LocalAttachmentImage,
+  MAX_ATTACHMENT_BYTES,
+  extractPastedFiles,
+  hasDraggedFiles,
+} from '@/lib/localAttachment';
 import { format } from 'date-fns';
 import { motion, AnimatePresence } from 'framer-motion';
+
+const CHAT_ATTACHMENT_EXTENSIONS = new Set([
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'pdf',
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'csv',
+  'zip',
+]);
 
 function ticketStatusLabel(status?: string | null) {
   const s = (status || '').toLowerCase();
@@ -218,6 +239,8 @@ export function ChatWindow({
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const typingTimeoutRef = useRef<any>(null);
+  const dragDepthRef = useRef(0);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const { playSound } = useChatSound();
 
@@ -253,6 +276,13 @@ export function ChatWindow({
       setEditingMessage(null);
     }
   }, [isTicketClosed]);
+
+  const canAttachFile = Boolean(conversation?.id) && !isTicketClosed && !editingMessage && !isSending;
+
+  useEffect(() => {
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+  }, [conversation?.id, canAttachFile]);
 
   // Handle Realtime Echo Listener
   useEffect(() => {
@@ -453,21 +483,74 @@ export function ChatWindow({
     });
   }, [ticketsList, ticketSearch]);
 
+  const selectChatFile = (files: File[]) => {
+    if (files.length === 0) return;
+
+    const file = files[0];
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+
+    if (!CHAT_ATTACHMENT_EXTENSIONS.has(ext)) {
+      toast.error(`Format file ${file.name} tidak diizinkan.`);
+
+      return;
+    }
+
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      toast.error(`Ukuran file ${file.name} melebihi batas 3 MB!`);
+
+      return;
+    }
+
+    setSelectedFile(file);
+
+    if (files.length > 1) {
+      toast('Hanya 1 file yang dapat dilampirkan per pesan.');
+    }
+  };
+
   // File selection & 3MB Validation
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const maxBytes = 3 * 1024 * 1024; // 3 MB
+    selectChatFile(Array.from(e.target.files || []));
+    e.target.value = '';
+  };
 
-      if (file.size > maxBytes) {
-        toast.error(`Ukuran file ${file.name} melebihi batas 3 MB!`);
-        e.target.value = '';
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canAttachFile || !hasDraggedFiles(e.dataTransfer)) return;
 
-        return;
-      }
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  };
 
-      setSelectedFile(file);
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canAttachFile || !hasDraggedFiles(e.dataTransfer)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canAttachFile || !hasDraggedFiles(e.dataTransfer)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFiles(false);
     }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canAttachFile || !hasDraggedFiles(e.dataTransfer)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    selectChatFile(Array.from(e.dataTransfer.files || []));
   };
 
   // Submit Send Message
@@ -638,7 +721,24 @@ export function ChatWindow({
     : null;
 
   return (
-    <div className="flex-1 flex flex-col h-full min-h-0 bg-zinc-50/50 relative overflow-hidden">
+    <div
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className="flex-1 flex flex-col h-full min-h-0 bg-zinc-50/50 relative overflow-hidden"
+    >
+      {isDraggingFiles && canAttachFile && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 border-2 border-dashed border-sky-500 bg-sky-50/90 p-6 text-center backdrop-blur-[1px]">
+          <div className="rounded-full bg-sky-100 p-3 text-sky-600 shadow-xs">
+            <UploadCloud className="h-7 w-7" />
+          </div>
+          <p className="text-sm font-semibold text-sky-900">Lepas file atau gambar di sini</p>
+          <p className="text-xs text-sky-700">
+            Maks. 1 file, 3MB (JPG, PNG, WEBP, PDF, DOC, DOCX, XLS, XLSX, CSV, ZIP)
+          </p>
+        </div>
+      )}
       {/* 1. Header */}
       <motion.div
         initial={{ y: -20, opacity: 0 }}
@@ -1242,18 +1342,34 @@ export function ChatWindow({
         )}
 
         {/* Selected File Chip */}
-        {selectedFile && (
-          <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl mb-2 text-xs text-emerald-900">
-            <Paperclip className="h-4 w-4 text-emerald-600 shrink-0" />
-            <span className="font-medium truncate">{selectedFile.name}</span>
-            <span className="text-[10px] text-emerald-700 font-semibold">
-              ({(selectedFile.size / 1024).toFixed(0)} KB / Max 3MB)
-            </span>
-            <button onClick={() => setSelectedFile(null)} className="ml-auto text-emerald-700 hover:text-emerald-900">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
+        {selectedFile && (() => {
+          const isImage = selectedFile.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(selectedFile.name);
+
+          return (
+            <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl mb-2 text-xs text-emerald-900">
+              {isImage ? (
+                <LocalAttachmentImage
+                  file={selectedFile}
+                  alt=""
+                  className="size-8 shrink-0 rounded-md object-cover border border-emerald-200"
+                />
+              ) : (
+                <Paperclip className="h-4 w-4 text-emerald-600 shrink-0" />
+              )}
+              <span className="font-medium truncate">{selectedFile.name}</span>
+              <span className="text-[10px] text-emerald-700 font-semibold shrink-0">
+                ({(selectedFile.size / 1024).toFixed(0)} KB / Max 3MB)
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedFile(null)}
+                className="ml-auto text-emerald-700 hover:text-emerald-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Emoji Quick Bar Popup */}
         {showEmojiPicker && (
@@ -1324,13 +1440,26 @@ export function ChatWindow({
           <textarea
             value={inputText}
             onChange={handleInputChange}
+            onPaste={(e) => {
+              if (!canAttachFile) return;
+
+              const pastedFiles = extractPastedFiles(e.clipboardData);
+
+              if (pastedFiles.length > 0) {
+                selectChatFile(pastedFiles);
+
+                if (!e.clipboardData.getData('text/plain')) {
+                  e.preventDefault();
+                }
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 handleSendMessage();
               }
             }}
-            placeholder="Tulis pesan... (Shift+Enter untuk baris baru)"
+            placeholder="Tulis pesan atau seret & lepas gambar/file di sini... (Shift+Enter untuk baris baru)"
             rows={1}
             className="flex-1 min-h-[38px] max-h-28 p-2 text-xs rounded-xl border border-zinc-200 bg-zinc-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 resize-none"
           />

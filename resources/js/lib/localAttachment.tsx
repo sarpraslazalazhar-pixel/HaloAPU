@@ -14,6 +14,96 @@ export function LocalAttachmentImage({ file, alt, className }: { file: File; alt
 
 export const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 
+export const MAX_TICKET_ATTACHMENTS = 3;
+
+export const TICKET_ATTACHMENT_ACCEPT = '.jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.csv';
+
+export const TICKET_ATTACHMENT_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv']);
+
+export interface TicketAttachmentValidationResult {
+  nextFiles: File[];
+  addedCount: number;
+  warning: string;
+}
+
+export function hasDraggedFiles(dataTransfer: DataTransfer | null | undefined): boolean {
+  return Boolean(dataTransfer && Array.from(dataTransfer.types || []).includes('Files'));
+}
+
+export function validateTicketAttachments(
+  incoming: File[],
+  existing: File[],
+  options?: { maxFiles?: number; maxBytes?: number; allowedExtensions?: Set<string> }
+): TicketAttachmentValidationResult {
+  const maxFiles = options?.maxFiles ?? MAX_TICKET_ATTACHMENTS;
+  const maxBytes = options?.maxBytes ?? MAX_ATTACHMENT_BYTES;
+  const allowedExtensions = options?.allowedExtensions ?? TICKET_ATTACHMENT_EXTENSIONS;
+  const nextFiles = [...existing];
+  const issues: string[] = [];
+  let addedCount = 0;
+
+  for (const file of incoming) {
+    if (nextFiles.length >= maxFiles) {
+      issues.push(`Maksimal hanya ${maxFiles} lampiran.`);
+      break;
+    }
+
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+
+    if (!allowedExtensions.has(ext)) {
+      issues.push(`${file.name}: format tidak didukung.`);
+      continue;
+    }
+
+    if (file.size > maxBytes) {
+      issues.push(`${file.name} melebihi 3MB.`);
+      continue;
+    }
+
+    nextFiles.push(file);
+    addedCount += 1;
+  }
+
+  return { nextFiles, addedCount, warning: issues[0] ?? '' };
+}
+
+export function extractPastedFiles(clipboardData: DataTransfer | null | undefined): File[] {
+  if (!clipboardData) return [];
+
+  const rawFiles: File[] = [];
+
+  if (clipboardData.items && clipboardData.items.length > 0) {
+    for (const item of Array.from(clipboardData.items)) {
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+
+      if (file) rawFiles.push(file);
+    }
+  } else {
+    rawFiles.push(...Array.from(clipboardData.files || []));
+  }
+
+  const stamp = Date.now();
+
+  return rawFiles.map((file, idx) => {
+    const hasExtension = /\.[a-z0-9]+$/i.test(file.name || '');
+
+    if (file.name && hasExtension) {
+      return file;
+    }
+
+    const ext = file.type === 'image/jpeg'
+      ? 'jpg'
+      : file.type === 'image/webp'
+        ? 'webp'
+        : 'png';
+
+    return new File([file], `screenshot-${stamp}-${idx}.${ext}`, {
+      type: file.type || 'image/png',
+    });
+  });
+}
+
 export async function fitEditedAttachment(file: File): Promise<File | null> {
   const name = file.name.replace(/\.(jpe?g|webp|gif)$/i, '.png');
 

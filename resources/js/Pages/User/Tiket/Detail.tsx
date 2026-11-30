@@ -19,7 +19,7 @@ import { EquipmentLoanCard } from '@/Components/EquipmentLoanCard';
 import ImageEditorModal from '@/Components/FormBuilder/ImageEditorModal';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/Components/ui/tabs';
 import { useTicketRealtime } from '@/hooks/useTicketRealtime';
-import type { EquipmentLoanSummary } from '@/types';
+import type { BookingSummary, EquipmentLoanSummary } from '@/types';
 
 
 interface DetailProps {
@@ -31,11 +31,13 @@ interface DetailProps {
  canReportReturn?: boolean;
  loanSummary?: EquipmentLoanSummary | null;
  loanAttachments?: { serah: Attachment[]; pengajuan_kembali?: Attachment[]; kembali: Attachment[] } | null;
+ bookingSummary?: BookingSummary | null;
+ canFinishBookingEarly?: boolean;
 }
 
 type AttachmentSelection = { file: File; index: number; form: 'reply' | 'rev' };
 
-export default function Detail({ ticket, formFields, maxRevisions, work_hours, isEquipmentLoan = false, canReportReturn = false, loanSummary = null, loanAttachments = null }: DetailProps) {
+export default function Detail({ ticket, formFields, maxRevisions, work_hours, isEquipmentLoan = false, canReportReturn = false, loanSummary = null, loanAttachments = null, bookingSummary = null, canFinishBookingEarly = false }: DetailProps) {
 
  // SAFETY: general_attachments holds uploaded File instances for replies.
  const { data: replyData, setData: setReplyData, post: postReply, processing: processingReply, errors: errorsReply, reset: resetReply } = useForm({ catatan: '', general_attachments: [] as File[], _method: 'post' });
@@ -43,6 +45,7 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
  const { data: revData, setData: setRevData, post: postRev, processing: processingRev, errors: errorsRev, reset: resetRev } = useForm({ catatan: '', general_attachments: [] as File[], _method: 'post' });
  const [showRevForm, setShowRevForm] = useState(false);
  const [showConfirm, setShowConfirm] = useState(false);
+ const [showFinishBookingConfirm, setShowFinishBookingConfirm] = useState(false);
  const [editorOpen, setEditorOpen] = useState(false);
  const [fileToEdit, setFileToEdit] = useState<AttachmentSelection | null>(null);
  const [previewFile, setPreviewFile] = useState<AttachmentSelection | null>(null);
@@ -70,7 +73,7 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
 
  const handleMetaChanged = useCallback(() => {
    router.reload({
-     only: ['ticket', 'work_hours', 'loanSummary', 'loanAttachments'],
+     only: ['ticket', 'work_hours', 'loanSummary', 'loanAttachments', 'bookingSummary', 'canFinishBookingEarly'],
    });
  }, []);
 
@@ -463,6 +466,61 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
            />
          </div>
        )}
+
+       {ticket.booking && (
+         <Card className="mb-6 border-blue-200 bg-blue-50/25">
+           <CardHeader className="pb-3">
+             <CardTitle className="text-base flex flex-wrap items-center justify-between gap-2">
+               <span className="flex items-center gap-2">
+                 <Clock className="w-4 h-4 text-blue-600" /> {bookingServiceTitle}
+               </span>
+               <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
+                 ['dibatalkan', 'reject'].includes(String(ticket.booking.status))
+                   ? 'bg-red-100 text-red-700 border-red-200'
+                   : ticket.booking.status === 'selesai'
+                   ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
+                   : 'bg-sky-100 text-sky-700 border-sky-200'
+               }`}>
+                 {bookingSummary?.status_label || ticket.booking.status}
+               </span>
+             </CardTitle>
+           </CardHeader>
+           <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-sm">
+             <div className="space-y-1">
+               <p className="font-semibold text-slate-900">
+                 {ticket.booking.nama_aset} ({ticket.booking.tipe})
+               </p>
+               <p className="text-xs text-slate-600">
+                 Jadwal: {bookingSummary?.waktu || `${formatDateId(ticket.booking.tanggal_mulai)} s/d ${formatDateId(ticket.booking.tanggal_selesai)}`}
+               </p>
+             </div>
+             {canFinishBookingEarly && (
+               <Button
+                 type="button"
+                 size="sm"
+                 className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
+                 onClick={() => setShowFinishBookingConfirm(true)}
+               >
+                 <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                 Selesaikan Pemakaian Ruangan
+               </Button>
+             )}
+           </CardContent>
+         </Card>
+       )}
+
+       <ConfirmDialog
+         open={showFinishBookingConfirm}
+         onOpenChange={setShowFinishBookingConfirm}
+         variant="default"
+         title="Selesaikan Pemakaian Ruangan?"
+         message={`Ruangan ${ticket.booking?.nama_aset || ''} akan ditandai selesai sekarang dan statusnya di Live Monitor langsung kembali Tersedia. Lanjutkan?`}
+         confirmText="Ya, Selesaikan Ruangan"
+         cancelText="Batal"
+         onConfirm={() => {
+           router.post(route('tiket.selesaikan-booking', ticket.id), {}, { preserveScroll: true });
+         }}
+       />
 
        {/* Tabs Navigation for Ticket Details */}
        <Tabs value={tab} onValueChange={setTab} className="w-full space-y-6">

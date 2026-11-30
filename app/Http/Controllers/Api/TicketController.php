@@ -17,6 +17,7 @@ use App\Notifications\RevisionRequestedNotification;
 use App\Notifications\TicketCommentPushNotification;
 use App\Notifications\TicketCreatedAdminNotification;
 use App\Notifications\TicketCreatedUserNotification;
+use App\Services\BookingService;
 use App\Services\EquipmentLoanService;
 use App\Services\SlaCalculator;
 use App\Services\SparcIntegrationService;
@@ -64,19 +65,31 @@ class TicketController extends Controller
 
         $isAdmin = $user instanceof Admin;
         $canViewEquipmentLoans = false;
+        $isEquipmentLoanManager = false;
         $peminjamanAlatCount = 0;
+        $myPendingReturnCount = 0;
+        $facilityActiveCount = 0;
         $tab = 'masuk';
         $loanStage = null;
         $loanStageCounts = [];
+        $facilityType = 'semua';
+        $facilityStage = 'aktif';
+        $now = Carbon::now();
 
         if ($isAdmin) {
+            $isEquipmentLoanManager = EquipmentLoanService::isLoanManager($user);
             $canViewEquipmentLoans = EquipmentLoanService::canViewLoanTab($user);
             $peminjamanAlatCount = $canViewEquipmentLoans
-                ? EquipmentLoanService::scopeManageableLoanTickets(Ticket::query(), $user)
+                ? EquipmentLoanService::scopeVisibleLoanTicketsForAdmin(Ticket::query(), $user)
                     ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
                     ->whereNull('dikembalikan_at')
                     ->count()
                 : 0;
+            $myPendingReturnCount = EquipmentLoanService::scopeBorrowedByAdmin(Ticket::query(), $user)
+                ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
+                ->whereNotNull('diserahkan_at')
+                ->whereNull('dikembalikan_at')
+                ->count();
 
             $requestedTab = $request->query('tab', 'masuk');
             $tab = in_array($requestedTab, ['masuk', 'saya_ajukan', 'mine', 'peminjaman_alat'], true)
@@ -85,10 +98,49 @@ class TicketController extends Controller
             if ($tab === 'peminjaman_alat' && ! $canViewEquipmentLoans) {
                 $tab = 'masuk';
             }
+        } else {
+            $requestedTab = $request->query('tab', 'semua');
+            $tab = in_array($requestedTab, ['semua', 'peminjaman_fasilitas'], true)
+                ? $requestedTab
+                : 'semua';
+
+            $requestedFacilityType = $request->query('facility_type', 'semua');
+            $facilityType = in_array($requestedFacilityType, ['semua', 'alat', 'monitor'], true)
+                ? $requestedFacilityType
+                : 'semua';
+
+            $requestedFacilityStage = $request->query('facility_stage', 'aktif');
+            $facilityStage = in_array($requestedFacilityStage, ['aktif', 'riwayat', 'semua'], true)
+                ? $requestedFacilityStage
+                : 'aktif';
+
+            $matchedAdminIds = Ticket::matchedAdminIdsForUser($user);
+            $applyFacilityUserScope = function (Builder $q) use ($user, $matchedAdminIds): void {
+                $q->where('tickets.user_id', $user->id)
+                    ->orWhere('tickets.penerima_alat_user_id', $user->id);
+                if (! empty($matchedAdminIds)) {
+                    $q->orWhereIn('tickets.created_by_admin_id', $matchedAdminIds);
+                }
+            };
+
+            $facilityActiveCount = Ticket::query()
+                ->where($applyFacilityUserScope)
+                ->whereNotIn('status', ['reject', 'dibatalkan'])
+                ->where(function (Builder $q) use ($now): void {
+                    $q->where(function (Builder $loanQ): void {
+                        EquipmentLoanService::scopeLoanTickets($loanQ)
+                            ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
+                            ->whereNull('dikembalikan_at');
+                    })->orWhereHas('booking', function (Builder $bookingQ) use ($now): void {
+                        $bookingQ->whereNotIn('status', BookingService::INACTIVE_BOOKING_STATUSES)
+                            ->where('tanggal_selesai', '>', $now);
+                    });
+                })
+                ->count();
         }
 
         if ($isAdmin && $tab === 'peminjaman_alat') {
-            $loanBaseQuery = EquipmentLoanService::scopeManageableLoanTickets(Ticket::query(), $user)
+            $loanBaseQuery = EquipmentLoanService::scopeVisibleLoanTicketsForAdmin(Ticket::query(), $user)
                 ->whereNotIn('status', ['reject', 'dibatalkan']);
 
             $this->applyIndexSearchAndDateFilters($loanBaseQuery, $request);
@@ -175,6 +227,90 @@ class TicketController extends Controller
                 $currentPage,
                 ['path' => $request->url()]
             ))->withQueryString();
+        } elseif (! $isAdmin && $tab === 'peminjaman_fasilitas') {
+            $matchedAdminIds = Ticket::matchedAdminIdsForUser($user);
+            $query = Ticket::with($relations)->where(function (Builder $q) use ($user, $matchedAdminIds): void {
+                $q->where('tickets.user_id', $user->id)
+                    ->orWhere('tickets.penerima_alat_user_id', $user->id);
+                if (! empty($matchedAdminIds)) {
+                    $q->orWhereIn('tickets.created_by_admin_id', $matchedAdminIds);
+                }
+            });
+
+            if ($facilityType === 'alat') {
+                EquipmentLoanService::scopeLoanTickets($query);
+            } elseif ($facilityType === 'monitor') {
+                $query->whereHas('booking', fn (Builder $bq) => $bq->whereRaw('LOWER(tipe) != ?', ['alat']));
+            } else {
+                $query->where(function (Builder $q): void {
+                    EquipmentLoanService::scopeLoanTickets($q)
+                        ->orWhereHas('booking');
+                });
+            }
+
+            if ($facilityStage === 'aktif') {
+                $query->whereNotIn('status', ['reject', 'dibatalkan'])
+                    ->where(function (Builder $q) use ($now): void {
+                        $q->where(function (Builder $loanQ): void {
+                            EquipmentLoanService::scopeLoanTickets($loanQ)->whereNull('dikembalikan_at');
+                        })->orWhereHas('booking', function (Builder $bookingQ) use ($now): void {
+                            $bookingQ->whereNotIn('status', BookingService::INACTIVE_BOOKING_STATUSES)
+                                ->where('tanggal_selesai', '>', $now);
+                        });
+                    });
+            } elseif ($facilityStage === 'riwayat') {
+                $query->where(function (Builder $q) use ($now): void {
+                    $q->whereIn('status', ['reject', 'dibatalkan'])
+                        ->orWhere(function (Builder $loanQ): void {
+                            EquipmentLoanService::scopeLoanTickets($loanQ)->whereNotNull('dikembalikan_at');
+                        })
+                        ->orWhereHas('booking', function (Builder $bookingQ) use ($now): void {
+                            $bookingQ->where('status', 'selesai')
+                                ->orWhere('tanggal_selesai', '<=', $now);
+                        });
+                });
+            }
+
+            $this->applyIndexSearchAndDateFilters($query, $request);
+
+            $facilityItems = $query->orderBy('created_at', 'desc')->get();
+            if ($facilityStage === 'aktif') {
+                $facilityItems = $facilityItems->sort(function (Ticket $a, Ticket $b) use ($user, $now): int {
+                    $rank = function (Ticket $t) use ($user, $now): int {
+                        if (BookingService::canFinishEarly($t, $user, $now)) {
+                            return 0;
+                        }
+                        if (EquipmentLoanService::isLoanTicket($t)
+                            && EquipmentLoanService::canReportReturn($t, $user)
+                            && $t->diserahkan_at !== null) {
+                            return 1;
+                        }
+                        if ($t->pengembalian_diajukan_at !== null && $t->dikembalikan_at === null) {
+                            return 2;
+                        }
+
+                        return 3;
+                    };
+
+                    $rA = $rank($a);
+                    $rB = $rank($b);
+                    if ($rA !== $rB) {
+                        return $rA <=> $rB;
+                    }
+
+                    return ($b->created_at?->timestamp ?? 0) <=> ($a->created_at?->timestamp ?? 0);
+                })->values();
+            }
+
+            $perPage = max(1, (int) $request->get('per_page', 15));
+            $currentPage = LengthAwarePaginator::resolveCurrentPage();
+            $tickets = (new LengthAwarePaginator(
+                $facilityItems->slice(($currentPage - 1) * $perPage, $perPage)->values(),
+                $facilityItems->count(),
+                $perPage,
+                $currentPage,
+                ['path' => $request->url()]
+            ))->withQueryString();
         } else {
             $query = Ticket::with($relations);
 
@@ -188,11 +324,7 @@ class TicketController extends Controller
             } else {
                 $query->where(function ($q) use ($user) {
                     $q->where('user_id', $user->id);
-                    $matchedAdminIds = Admin::where('username', $user->username)
-                        ->orWhere('email', $user->email)
-                        ->pluck('id')
-                        ->filter()
-                        ->all();
+                    $matchedAdminIds = Ticket::matchedAdminIdsForUser($user);
                     if (! empty($matchedAdminIds)) {
                         $q->orWhereIn('created_by_admin_id', $matchedAdminIds);
                     }
@@ -232,11 +364,20 @@ class TicketController extends Controller
 
         if ($isAdmin) {
             $meta['can_view_equipment_loans'] = $canViewEquipmentLoans;
+            $meta['is_equipment_loan_manager'] = $isEquipmentLoanManager;
             $meta['peminjaman_alat_count'] = $peminjamanAlatCount;
+            $meta['my_pending_return_count'] = $myPendingReturnCount;
             $meta['current_tab'] = $tab;
             if ($tab === 'peminjaman_alat') {
                 $meta['loan_stage'] = $loanStage;
                 $meta['loan_stage_counts'] = $loanStageCounts;
+            }
+        } else {
+            $meta['current_tab'] = $tab;
+            $meta['facility_active_count'] = $facilityActiveCount;
+            if ($tab === 'peminjaman_fasilitas') {
+                $meta['facility_type'] = $facilityType;
+                $meta['facility_stage'] = $facilityStage;
             }
         }
 
@@ -559,8 +700,11 @@ class TicketController extends Controller
         if ($isAdmin && ! $ticket->isAccessibleBy($user)) {
             return response()->json(['message' => 'Akses ditolak'], 403);
         }
-        if (! $isAdmin && (int) $ticket->user_id !== (int) $user->id) {
-            return response()->json(['message' => 'Akses ditolak'], 403);
+        if (! $isAdmin) {
+            $isAllowedRecipient = $ticket->penerima_alat_user_id !== null && (int) $ticket->penerima_alat_user_id === (int) $user->id;
+            if (! $ticket->isOwnedByUser($user) && ! $isAllowedRecipient) {
+                return response()->json(['message' => 'Akses ditolak'], 403);
+            }
         }
 
         $beforeState = [
@@ -1572,6 +1716,12 @@ class TicketController extends Controller
             && ($viewer instanceof User || $viewer instanceof Admin)
             && EquipmentLoanService::canReportReturn($ticket, $viewer);
         $isFinishedLoan = EquipmentLoanService::isFinishedStatus($ticket->status);
+        $bookingSummary = BookingService::extractBookingSummary(
+            $ticket,
+            ($viewer instanceof User || $viewer instanceof Admin) ? $viewer : null
+        );
+        $isMyLoan = $viewer instanceof Admin && $isLoan && EquipmentLoanService::isBorrowedByAdmin($ticket, $viewer);
+        $needsMyReturn = $viewer instanceof Admin && $isLoan && EquipmentLoanService::needsPersonalReturn($ticket, $viewer);
 
         $responseDeadlineStr = $sla?->sla_response_deadline
             ? Carbon::parse($sla->sla_response_deadline)->translatedFormat('d M Y, H:i')
@@ -1630,6 +1780,19 @@ class TicketController extends Controller
             'wajib_kembali' => (bool) $wajibKembali,
             'is_booking_past' => (bool) $isBookingPast,
             'booking_end_time' => $endDT?->toIso8601String(),
+            'is_equipment_loan' => $isLoan,
+            'has_booking' => $bookingSummary !== null,
+            'booking_id' => $bookingSummary['booking_id'] ?? null,
+            'booking_nama_aset' => $bookingSummary['nama_aset'] ?? null,
+            'booking_tipe' => $bookingSummary['tipe'] ?? null,
+            'booking_status' => $bookingSummary['status'] ?? null,
+            'booking_status_label' => $bookingSummary['status_label'] ?? null,
+            'booking_waktu' => $bookingSummary['waktu'] ?? null,
+            'booking_start_iso' => $bookingSummary['tanggal_mulai_iso'] ?? null,
+            'booking_end_iso' => $bookingSummary['tanggal_selesai_iso'] ?? null,
+            'can_finish_booking_early' => (bool) ($bookingSummary['can_finish_early'] ?? false),
+            'is_my_loan' => $isMyLoan,
+            'needs_my_return' => $needsMyReturn,
             'replies' => [],
         ];
     }
@@ -1823,8 +1986,8 @@ class TicketController extends Controller
         }
 
         $authorized = $user instanceof Admin
-            ? ($ticket->isSubmittedBy($user) && ! EquipmentLoanService::canManageLoanTicket($ticket, $user))
-            : ($user instanceof User && $ticket->isOwnedByUser($user));
+            ? (EquipmentLoanService::isBorrowedByAdmin($ticket, $user) && ! EquipmentLoanService::canManageLoanTicket($ticket, $user))
+            : ($user instanceof User && ($ticket->isOwnedByUser($user) || ($ticket->penerima_alat_user_id !== null && (int) $ticket->penerima_alat_user_id === (int) $user->id)));
 
         if (! $authorized) {
             return response()->json(['message' => 'Kamu tidak memiliki hak akses untuk melaporkan pengembalian alat tiket ini.'], 403);
@@ -1920,6 +2083,47 @@ class TicketController extends Controller
             'success' => true,
             'message' => 'Alat/aset berhasil ditandai sudah dikembalikan',
             'data' => $this->formatTicket($updated, $admin),
+        ], 200);
+    }
+
+    /**
+     * Finish an active approved room booking early (syncs with Live Monitor).
+     */
+    public function finishBookingEarly(Request $request, string $id)
+    {
+        $user = $request->user();
+
+        $ticket = Ticket::with(['subUnit', 'booking'])
+            ->where('id', str_replace('-', '', $id))
+            ->orWhere('id', $id)
+            ->first();
+
+        if (! $ticket) {
+            return response()->json(['message' => 'Tiket tidak ditemukan'], 404);
+        }
+
+        $authorized = $user instanceof Admin
+            ? $ticket->isSubmittedBy($user)
+            : ($user instanceof User && $ticket->isOwnedByUser($user));
+
+        if (! $authorized) {
+            return response()->json(['message' => 'Kamu tidak memiliki hak akses untuk menyelesaikan booking ruangan ini.'], 403);
+        }
+
+        $validated = $request->validate([
+            'catatan' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $updated = BookingService::finishEarly($ticket, $user, $validated['catatan'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pemakaian ruangan berhasil diselesaikan. Ruangan seketika berstatus Tersedia di Live Monitor.',
+            'data' => $this->formatTicket($updated, $user),
         ], 200);
     }
 

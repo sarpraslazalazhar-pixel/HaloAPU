@@ -75,6 +75,20 @@ export interface EquipmentLoanSummary {
  sort_date: number;
 }
 
+export interface BookingSummary {
+ booking_id: number;
+ nama_aset: string;
+ tipe: string;
+ status: string;
+ status_label: string;
+ waktu: string;
+ tanggal_mulai_iso: string;
+ tanggal_selesai_iso: string;
+ is_room: boolean;
+ is_active_now: boolean;
+ can_finish_early: boolean;
+}
+
 export interface TicketAdminActor {
  id: number;
  name?: string | null;

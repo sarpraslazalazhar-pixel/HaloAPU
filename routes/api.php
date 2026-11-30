@@ -75,6 +75,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserAccountActive:
     Route::post('/tickets/{id}/serahkan-alat', [TicketController::class, 'serahkanAlat']);
     Route::post('/tickets/{id}/lapor-kembali-alat', [TicketController::class, 'laporKembaliAlat']);
     Route::post('/tickets/{id}/kembalikan-alat', [TicketController::class, 'kembalikanAlat']);
+    Route::post('/tickets/{id}/finish-booking', [TicketController::class, 'finishBookingEarly']);
     Route::patch('/tickets/{id}/priority', [TicketController::class, 'changePriority']);
     Route::patch('/tickets/{id}/form', [TicketController::class, 'updateForm']);
 

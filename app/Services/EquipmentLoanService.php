@@ -63,7 +63,7 @@ class EquipmentLoanService
             || str_contains(strtolower($admin->username ?? ''), 'superadmin');
     }
 
-    public static function canViewLoanTab(Admin $admin): bool
+    public static function isGaOrLoanUnitAdmin(Admin $admin): bool
     {
         if (self::isSuperAdmin($admin)) {
             return true;
@@ -72,30 +72,107 @@ class EquipmentLoanService
         $unitIds = $admin->units()->pluck('units.id')->filter()->map(fn ($id) => (int) $id)->all();
         $subUnitIds = $admin->subUnits()->pluck('sub_units.id')->filter()->map(fn ($id) => (int) $id)->all();
 
-        if (! empty($unitIds) || ! empty($subUnitIds)) {
-            $hasLoanService = SubUnit::query()
-                ->where(function (Builder $q): void {
-                    self::applyLoanSubUnitConstraint($q);
-                })
-                ->where(function (Builder $q) use ($unitIds, $subUnitIds): void {
-                    if (! empty($unitIds) && ! empty($subUnitIds)) {
-                        $q->whereIn('unit_id', $unitIds)->orWhereIn('id', $subUnitIds);
-                    } elseif (! empty($unitIds)) {
-                        $q->whereIn('unit_id', $unitIds);
-                    } else {
-                        $q->whereIn('id', $subUnitIds);
-                    }
-                })
-                ->exists();
-
-            if ($hasLoanService) {
-                return true;
-            }
+        if (empty($unitIds) && empty($subUnitIds)) {
+            return false;
         }
 
-        return self::scopeLoanTickets(Ticket::query())
-            ->where('tickets.assigned_admin_id', $admin->id)
+        return SubUnit::query()
+            ->where(function (Builder $q): void {
+                self::applyLoanSubUnitConstraint($q);
+            })
+            ->where(function (Builder $q) use ($unitIds, $subUnitIds): void {
+                if (! empty($unitIds) && ! empty($subUnitIds)) {
+                    $q->whereIn('unit_id', $unitIds)->orWhereIn('id', $subUnitIds);
+                } elseif (! empty($unitIds)) {
+                    $q->whereIn('unit_id', $unitIds);
+                } else {
+                    $q->whereIn('id', $subUnitIds);
+                }
+            })
             ->exists();
+    }
+
+    public static function isLoanManager(Admin $admin): bool
+    {
+        return self::isGaOrLoanUnitAdmin($admin);
+    }
+
+    public static function canViewLoanTab(Admin $admin): bool
+    {
+        return true;
+    }
+
+    public static function isBorrowedByAdmin(Ticket $ticket, Admin $admin): bool
+    {
+        if ($ticket->isSubmittedBy($admin)) {
+            return true;
+        }
+
+        if ($ticket->penerima_alat_user_id !== null) {
+            return in_array((int) $ticket->penerima_alat_user_id, Ticket::matchedUserIdsForAdmin($admin), true);
+        }
+
+        return false;
+    }
+
+    public static function needsPersonalReturn(Ticket $ticket, Admin $admin): bool
+    {
+        return self::isLoanTicket($ticket)
+            && self::isBorrowedByAdmin($ticket, $admin)
+            && self::isFinishedStatus($ticket->status)
+            && $ticket->diserahkan_at !== null
+            && $ticket->dikembalikan_at === null;
+    }
+
+    public static function scopeBorrowedByAdmin(Builder $query, Admin $admin): Builder
+    {
+        self::scopeLoanTickets($query);
+
+        $matchedUserIds = Ticket::matchedUserIdsForAdmin($admin);
+
+        return $query->where(function (Builder $q) use ($admin, $matchedUserIds): void {
+            $q->where('tickets.created_by_admin_id', $admin->id);
+
+            if (! empty($matchedUserIds)) {
+                $q->orWhereIn('tickets.user_id', $matchedUserIds)
+                    ->orWhereIn('tickets.penerima_alat_user_id', $matchedUserIds);
+            }
+        });
+    }
+
+    public static function scopeVisibleLoanTicketsForAdmin(Builder $query, Admin $admin): Builder
+    {
+        self::scopeLoanTickets($query);
+
+        if (self::isSuperAdmin($admin)) {
+            return $query;
+        }
+
+        $isGaManager = self::isGaOrLoanUnitAdmin($admin);
+        $unitIds = $isGaManager ? $admin->units()->pluck('units.id')->filter()->map(fn ($id) => (int) $id)->all() : [];
+        $subUnitIds = $isGaManager ? $admin->subUnits()->pluck('sub_units.id')->filter()->map(fn ($id) => (int) $id)->all() : [];
+        $matchedUserIds = Ticket::matchedUserIdsForAdmin($admin);
+
+        return $query->where(function (Builder $q) use ($admin, $isGaManager, $unitIds, $subUnitIds, $matchedUserIds): void {
+            $q->where('tickets.created_by_admin_id', $admin->id)
+                ->orWhere('tickets.assigned_admin_id', $admin->id);
+
+            if (! empty($matchedUserIds)) {
+                $q->orWhereIn('tickets.user_id', $matchedUserIds)
+                    ->orWhereIn('tickets.penerima_alat_user_id', $matchedUserIds);
+            }
+
+            if ($isGaManager) {
+                if (! empty($unitIds)) {
+                    $q->orWhereIn('tickets.unit_id', $unitIds)
+                        ->orWhereHas('subUnit', fn (Builder $sq) => $sq->whereIn('unit_id', $unitIds));
+                }
+
+                if (! empty($subUnitIds)) {
+                    $q->orWhereIn('tickets.sub_unit_id', $subUnitIds);
+                }
+            }
+        });
     }
 
     public static function canManageLoanTicket(Ticket $ticket, Admin $admin): bool
@@ -407,10 +484,11 @@ class EquipmentLoanService
         }
 
         if ($actor instanceof User) {
-            return $ticket->isOwnedByUser($actor);
+            return $ticket->isOwnedByUser($actor)
+                || ($ticket->penerima_alat_user_id !== null && (int) $ticket->penerima_alat_user_id === (int) $actor->id);
         }
 
-        return $ticket->isSubmittedBy($actor) && ! self::canManageLoanTicket($ticket, $actor);
+        return self::isBorrowedByAdmin($ticket, $actor) && ! self::canManageLoanTicket($ticket, $actor);
     }
 
     /**

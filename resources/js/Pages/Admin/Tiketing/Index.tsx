@@ -7,10 +7,11 @@ import SlaBadge from '@/Components/SlaBadge';
 import { Pagination } from '@/Components/Pagination';
 import { Button } from '@/Components/ui/button';
 import { DateRangePicker } from '@/Components/ui/date-range-picker';
-import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, Eye, Filter, Inbox, PackageCheck, Paperclip, Play, Plus, Search, Send, UserCheck, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, Eye, Filter, Inbox, PackageCheck, Paperclip, Play, Plus, Search, Send, UserCheck, X, XCircle } from 'lucide-react';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
 import {
   HandoverEquipmentModal,
+  ReportReturnEquipmentModal,
   ReturnEquipmentModal,
   resolveConditionMeta,
   type EquipmentLoanModalTarget,
@@ -60,6 +61,9 @@ interface Ticket {
  loan_summary?: EquipmentLoanSummary | null;
  can_serahkan?: boolean;
  can_kembalikan?: boolean;
+ can_lapor_kembali?: boolean;
+ is_my_loan?: boolean;
+ needs_my_return?: boolean;
 }
 
 interface OperatorLoadTicket {
@@ -120,7 +124,7 @@ interface OperatorOption {
  username?: string;
 }
 
-export default function TicketIndex({ tickets, filters, units, divisiList, orgUnitList, operators = [], currentTab = 'masuk', canViewEquipmentLoans = false, loanStage = 'aktif', loanStageCounts = {}, tabCounts, operatorLoads = [], canBulkCreate = false, assignedToMeCount = 0 }: { tickets: any; filters: any; units: any; divisiList: any; orgUnitList: any; operators?: OperatorOption[]; currentTab?: string; canViewEquipmentLoans?: boolean; loanStage?: string | null; loanStageCounts?: Record<string, number>; tabCounts: any; operatorLoads?: OperatorLoad[]; canBulkCreate?: boolean; assignedToMeCount?: number }) {
+export default function TicketIndex({ tickets, filters, units, divisiList, orgUnitList, operators = [], currentTab = 'masuk', canViewEquipmentLoans = false, isEquipmentLoanManager = false, myPendingReturnCount = 0, loanStage = 'aktif', loanStageCounts = {}, tabCounts, operatorLoads = [], canBulkCreate = false, assignedToMeCount = 0 }: { tickets: any; filters: any; units: any; divisiList: any; orgUnitList: any; operators?: OperatorOption[]; currentTab?: string; canViewEquipmentLoans?: boolean; isEquipmentLoanManager?: boolean; myPendingReturnCount?: number; loanStage?: string | null; loanStageCounts?: Record<string, number>; tabCounts: any; operatorLoads?: OperatorLoad[]; canBulkCreate?: boolean; assignedToMeCount?: number }) {
  const { auth } = usePage<{ auth?: { admin?: { id?: number } } }>().props;
  const currentAdminId = auth?.admin?.id ?? null;
 
@@ -163,6 +167,7 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  const [cancelTargetTicket, setCancelTargetTicket] = useState<Ticket | null>(null);
  const [handoverModalTicket, setHandoverModalTicket] = useState<EquipmentLoanModalTarget | null>(null);
  const [returnModalTicket, setReturnModalTicket] = useState<EquipmentLoanModalTarget | null>(null);
+ const [reportReturnModalTicket, setReportReturnModalTicket] = useState<EquipmentLoanModalTarget | null>(null);
 
  const activeLoanStage = loanStage || 'aktif';
 
@@ -419,13 +424,24 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
    key: 'peminjam',
    header: 'Peminjam',
    render: (t: Ticket) => (
-    <div>
+    <div className="space-y-1">
      <p className="font-medium text-slate-900">
       {t.user?.name || t.user?.username || (t.created_by_admin ? `${t.created_by_admin.name || t.created_by_admin.username} (Admin)` : '-')}
      </p>
      <p className="text-xs text-slate-500">
       {t.user?.divisi?.nama_divisi || (t.created_by_admin ? 'Internal Admin' : '-')}
      </p>
+     {t.needs_my_return && (
+      <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+       <AlertTriangle className="h-3 w-3 text-amber-700" />
+       Pinjaman Anda — Perlu Dikembalikan
+      </span>
+     )}
+     {t.is_my_loan && !t.needs_my_return && (
+      <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+       Pinjaman Anda
+      </span>
+     )}
     </div>
    ),
   },
@@ -583,6 +599,16 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
       >
        <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
        {t.pengembalian_diajukan_at ? 'Konfirmasi Pengembalian' : 'Kembalikan'}
+      </Button>
+     )}
+     {t.can_lapor_kembali && Boolean(t.diserahkan_at) && (
+      <Button
+       type="button"
+       size="sm"
+       className="bg-indigo-600 hover:bg-indigo-700 text-white"
+       onClick={() => setReportReturnModalTicket(buildLoanModalTarget(t))}
+      >
+       <PackageCheck className="w-3.5 h-3.5 mr-1" /> Lapor Kembalikan Alat
       </Button>
      )}
      <Button variant="outline" size="sm" onClick={() => router.get(route('admin.tiket.show', t.id))}>
@@ -787,34 +813,50 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  </div>
 
  {currentTab === 'peminjaman_alat' && (
- <div className="flex flex-wrap items-center gap-2 mb-4">
- {LOAN_STAGES.map(({ key, label }) => {
- const active = activeLoanStage === key;
- const count = loanStageCounts?.[key] ?? 0;
+  <div className="space-y-3 mb-4">
+   {isEquipmentLoanManager && myPendingReturnCount > 0 && (
+    <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs sm:text-sm text-amber-900">
+     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+     <span>
+      Anda memiliki <strong>{myPendingReturnCount}</strong> alat yang Anda pinjam sendiri dan perlu dikembalikan.
+     </span>
+    </div>
+   )}
+   {!isEquipmentLoanManager && (
+    <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2 text-xs text-sky-900">
+     <PackageCheck className="w-4 h-4 shrink-0 text-sky-600" />
+     <span>Menampilkan daftar alat yang Anda pinjam.</span>
+    </div>
+   )}
+   <div className="flex flex-wrap items-center gap-2">
+    {LOAN_STAGES.map(({ key, label }) => {
+     const active = activeLoanStage === key;
+     const count = loanStageCounts?.[key] ?? 0;
 
- return (
- <button
- key={key}
- type="button"
- onClick={() => applyFilter({ loan_stage: key })}
- className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
- active
- ? 'border-teal-600 bg-teal-600 text-white shadow-2xs'
- : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
- }`}
- >
- <span>{label}</span>
- <span
- className={`rounded-full px-1.5 py-0.5 text-[11px] ${
- active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
- }`}
- >
- {count}
- </span>
- </button>
- );
- })}
- </div>
+     return (
+      <button
+       key={key}
+       type="button"
+       onClick={() => applyFilter({ loan_stage: key })}
+       className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+        active
+         ? 'border-teal-600 bg-teal-600 text-white shadow-2xs'
+         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+       }`}
+      >
+       <span>{label}</span>
+       <span
+        className={`rounded-full px-1.5 py-0.5 text-[11px] ${
+         active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+        }`}
+       >
+        {count}
+       </span>
+      </button>
+     );
+    })}
+   </div>
+  </div>
  )}
 
  {showFilter && (
@@ -893,11 +935,16 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  columns={columns}
  data={tickets.data || []}
  keyExtractor={(t: Ticket) => t.id}
- rowClassName={(t: Ticket) =>
- isAssignedToMe(t)
- ? 'bg-indigo-50/70 hover:bg-indigo-100/60 [&_td:first-child]:shadow-[inset_3px_0_0_0_#4f46e5]'
- : undefined
- }
+ rowClassName={(t: Ticket) => {
+  if (currentTab === 'peminjaman_alat' && t.needs_my_return) {
+   return 'bg-amber-50/80 hover:bg-amber-100/70 [&_td:first-child]:shadow-[inset_3px_0_0_0_#d97706]';
+  }
+  if (isAssignedToMe(t)) {
+   return 'bg-indigo-50/70 hover:bg-indigo-100/60 [&_td:first-child]:shadow-[inset_3px_0_0_0_#4f46e5]';
+  }
+
+  return undefined;
+ }}
  />
  <Pagination links={tickets.links} />
 
@@ -969,6 +1016,15 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  if (!open) setReturnModalTicket(null);
  }}
  ticket={returnModalTicket}
+ />
+
+ <ReportReturnEquipmentModal
+ open={reportReturnModalTicket !== null}
+ onOpenChange={(open) => {
+ if (!open) setReportReturnModalTicket(null);
+ }}
+ ticket={reportReturnModalTicket}
+ submitRouteName="admin.tiket.lapor-kembali-alat"
  />
  </AdminLayout>
  );

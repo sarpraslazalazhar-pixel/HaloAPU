@@ -701,6 +701,7 @@ class EquipmentLoanHandoverTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin/Tiketing/Index')
                 ->where('canViewEquipmentLoans', true)
+                ->where('isEquipmentLoanManager', true)
                 ->where('currentTab', 'peminjaman_alat')
             );
 
@@ -710,6 +711,7 @@ class EquipmentLoanHandoverTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin/Tiketing/Index')
                 ->where('canViewEquipmentLoans', true)
+                ->where('isEquipmentLoanManager', true)
                 ->where('currentTab', 'peminjaman_alat')
             );
 
@@ -718,8 +720,10 @@ class EquipmentLoanHandoverTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin/Tiketing/Index')
-                ->where('canViewEquipmentLoans', false)
-                ->where('currentTab', 'masuk')
+                ->where('canViewEquipmentLoans', true)
+                ->where('isEquipmentLoanManager', false)
+                ->where('currentTab', 'peminjaman_alat')
+                ->has('tickets.data', 0)
             );
     }
 
@@ -744,15 +748,22 @@ class EquipmentLoanHandoverTest extends TestCase
             ],
         ]);
 
-        // Index tab visibility & fallback
+        // Index shows non-GA admin ONLY their own borrowed tickets (read-only for operator actions, report-return allowed)
         $this->actingAs($this->otherOperator, 'admin')
             ->get(route('admin.tiket.index', ['tab' => 'peminjaman_alat']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin/Tiketing/Index')
-                ->where('canViewEquipmentLoans', false)
-                ->where('currentTab', 'masuk')
-                ->where('tabCounts.peminjaman_alat', 0)
+                ->where('canViewEquipmentLoans', true)
+                ->where('isEquipmentLoanManager', false)
+                ->where('currentTab', 'peminjaman_alat')
+                ->where('tabCounts.peminjaman_alat', 1)
+                ->has('tickets.data', 1)
+                ->where('tickets.data.0.id', $selfSubmittedTicket->id)
+                ->where('tickets.data.0.is_my_loan', true)
+                ->where('tickets.data.0.can_serahkan', false)
+                ->where('tickets.data.0.can_kembalikan', false)
+                ->where('tickets.data.0.can_lapor_kembali', true)
             );
 
         // Detail Admin shows read-only loan card (canManageEquipmentLoan = false)
@@ -996,15 +1007,21 @@ class EquipmentLoanHandoverTest extends TestCase
             ->assertJsonPath('meta.current_tab', 'peminjaman_alat')
             ->assertJsonPath('meta.peminjaman_alat_count', 3);
 
-        // IT operator (who only self-submitted a loan ticket) gets can_view_equipment_loans=false & fallback current_tab='masuk'
+        // IT operator (who self-submitted a loan ticket) gets can_view_equipment_loans=true, is_equipment_loan_manager=false, and sees ONLY their own loan
         Sanctum::actingAs($this->otherOperator, ['*']);
         $this->getJson('/api/tickets?tab=peminjaman_alat')
             ->assertOk()
-            ->assertJsonPath('meta.can_view_equipment_loans', false)
-            ->assertJsonPath('meta.peminjaman_alat_count', 0)
-            ->assertJsonPath('meta.current_tab', 'masuk');
+            ->assertJsonPath('meta.can_view_equipment_loans', true)
+            ->assertJsonPath('meta.is_equipment_loan_manager', false)
+            ->assertJsonPath('meta.peminjaman_alat_count', 1)
+            ->assertJsonPath('meta.current_tab', 'peminjaman_alat')
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $selfSubmittedTicket->formatted_id)
+            ->assertJsonPath('data.0.is_my_loan', true)
+            ->assertJsonPath('data.0.can_serahkan', false)
+            ->assertJsonPath('data.0.can_kembalikan', false);
 
-        // Explicitly assigned non-GA operator sees can_view_equipment_loans=true & only assigned loan ticket
+        // Explicitly assigned non-GA operator sees both their assigned ticket and own self-submitted loan
         $assignedTicket = Ticket::create([
             'user_id' => $this->borrower->id,
             'unit_id' => $this->gaUnit->id,
@@ -1024,9 +1041,10 @@ class EquipmentLoanHandoverTest extends TestCase
             ->assertOk()
             ->assertJsonPath('meta.can_view_equipment_loans', true)
             ->assertJsonPath('meta.current_tab', 'peminjaman_alat')
-            ->assertJsonPath('meta.peminjaman_alat_count', 1)
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $assignedTicket->formatted_id);
+            ->assertJsonPath('meta.peminjaman_alat_count', 2)
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $assignedTicket->formatted_id)
+            ->assertJsonPath('data.0.can_serahkan', true);
 
         Carbon::setTestNow();
     }

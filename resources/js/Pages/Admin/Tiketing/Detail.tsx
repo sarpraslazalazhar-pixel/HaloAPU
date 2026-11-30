@@ -10,7 +10,7 @@ import { TicketAttachmentList, type Attachment } from '@/Components/TicketAttach
 import { formatDateId, formatTicketId } from '@/lib/utils';
 import { type TicketLogEntry } from '@/lib/realtime';
 import { useTicketRealtime } from '@/hooks/useTicketRealtime';
-import type { EquipmentLoanSummary, FormField, TicketAdminActor } from '@/types';
+import type { BookingSummary, EquipmentLoanSummary, FormField, TicketAdminActor } from '@/types';
 import { AttachmentViewer } from '@/Components/AttachmentViewer';
 import { FileText, ArrowLeft, Timer, AlertTriangle, PauseCircle, Play, CheckCircle2, XCircle, Shield, Eye, Clock, Edit2, Paperclip, Info, MessageSquare, UserCheck } from 'lucide-react';
 import EditTicketFormDialog from '@/Components/EditTicketFormDialog';
@@ -100,6 +100,8 @@ interface TicketDetailProps {
   canReportEquipmentReturn?: boolean;
   loanSummary?: EquipmentLoanSummary | null;
   loanAttachments?: { serah: Attachment[]; pengajuan_kembali?: Attachment[]; kembali: Attachment[] } | null;
+  bookingSummary?: BookingSummary | null;
+  canFinishBookingEarly?: boolean;
 }
 
 interface AdminDetailPageProps {
@@ -107,7 +109,7 @@ interface AdminDetailPageProps {
   errors?: Record<string, string>;
 }
 
-export default function TicketDetail({ ticket, formFields, operators, isSubmittedByMe, isAssignedToMe: isAssignedToMeProp, canManage = false, canCancelTicket: canCancelTicketProp, canEditForm, canActivateFromQueue = false, work_hours, isEquipmentLoan = false, canManageEquipmentLoan, canReportEquipmentReturn = false, loanSummary = null, loanAttachments = null }: TicketDetailProps) {
+export default function TicketDetail({ ticket, formFields, operators, isSubmittedByMe, isAssignedToMe: isAssignedToMeProp, canManage = false, canCancelTicket: canCancelTicketProp, canEditForm, canActivateFromQueue = false, work_hours, isEquipmentLoan = false, canManageEquipmentLoan, canReportEquipmentReturn = false, loanSummary = null, loanAttachments = null, bookingSummary = null, canFinishBookingEarly = false }: TicketDetailProps) {
   // SAFETY: Inertia page props contain auth user and validation errors.
   const { auth, errors: pageErrors } = usePage().props as AdminDetailPageProps;
 
@@ -120,6 +122,7 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
   const [editFormOpen, setEditFormOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCancelBookingConfirm, setShowCancelBookingConfirm] = useState(false);
+  const [showFinishBookingConfirm, setShowFinishBookingConfirm] = useState(false);
   const [showCancelTicketConfirm, setShowCancelTicketConfirm] = useState(false);
 
   const isCreator = isSubmittedByMe !== undefined
@@ -162,7 +165,7 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
 
   const handleMetaChanged = useCallback(() => {
     router.reload({
-      only: ['ticket', 'work_hours', 'loanSummary', 'loanAttachments'],
+      only: ['ticket', 'work_hours', 'loanSummary', 'loanAttachments', 'bookingSummary', 'canFinishBookingEarly'],
     });
   }, []);
 
@@ -755,6 +758,19 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
                       </p>
                     </div>
 
+                    {canFinishBookingEarly && (
+                      <div className="pt-2 border-t border-blue-100">
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="w-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center gap-1.5"
+                          onClick={() => setShowFinishBookingConfirm(true)}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Selesaikan Pemakaian Ruangan
+                        </Button>
+                      </div>
+                    )}
+
                     {canCancelBooking && (
                       <div className="pt-2 border-t border-blue-100">
                         <Button
@@ -771,6 +787,19 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
                   </CardContent>
                 </Card>
               )}
+
+              <ConfirmDialog
+                open={showFinishBookingConfirm}
+                onOpenChange={setShowFinishBookingConfirm}
+                variant="default"
+                title="Selesaikan Pemakaian Ruangan?"
+                message={`Ruangan ${ticket.booking?.nama_aset || ''} akan ditandai selesai sekarang dan statusnya di Live Monitor langsung kembali Tersedia. Lanjutkan?`}
+                confirmText="Ya, Selesaikan Ruangan"
+                cancelText="Batal"
+                onConfirm={() => {
+                  router.post(route('admin.tiket.selesaikan-booking', ticket.id), {}, { preserveScroll: true });
+                }}
+              />
 
               <ConfirmDialog
                 open={showCancelBookingConfirm}

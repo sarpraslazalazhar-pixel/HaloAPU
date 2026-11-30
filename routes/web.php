@@ -137,6 +137,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/tiket/{ticket}/request-revision', [TicketHistoryController::class, 'requestRevision'])->name('tiket.request-revision');
     Route::post('/tiket/{ticket}/lapor-kembali-alat', [TicketHistoryController::class, 'laporKembaliAlat'])->name('tiket.lapor-kembali-alat');
     Route::post('/tiket/{ticket}/kembalikan-alat', [TicketHistoryController::class, 'kembalikanAlat'])->name('tiket.kembalikan-alat');
+    Route::post('/tiket/{ticket}/selesaikan-booking', [TicketHistoryController::class, 'finishBookingEarly'])->name('tiket.selesaikan-booking');
     Route::patch('/tiket/{ticket}/batal', [TicketHistoryController::class, 'cancel'])->name('tiket.batal');
     Route::get('/tiket/download/{attachment}', [TicketHistoryController::class, 'download'])->name('tiket.download');
     Route::get('/tiket/view/{attachment}', [TicketHistoryController::class, 'viewAttachment'])->name('tiket.view');
@@ -391,6 +392,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::patch('/{ticket}/serahkan-alat', [TicketController::class, 'serahkanAlat'])->name('serahkan-alat');
             Route::post('/{ticket}/lapor-kembali-alat', [TicketController::class, 'laporKembaliAlat'])->name('lapor-kembali-alat');
             Route::patch('/{ticket}/kembalikan-alat', [TicketController::class, 'kembalikanAlat'])->name('kembalikan-alat');
+            Route::post('/{ticket}/selesaikan-booking', [TicketController::class, 'finishBookingEarly'])->name('selesaikan-booking');
         });
 
         // Chat Admin

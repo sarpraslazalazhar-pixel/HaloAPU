@@ -146,6 +146,12 @@ const actionConfigMap = {
     badgeClass: 'bg-teal-100 text-teal-800 border-teal-200',
     nodeBg: 'bg-teal-500',
   },
+  booking_selesai_awal: {
+    label: 'Pemakaian Ruangan Selesai Lebih Awal',
+    icon: CheckCircle2,
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    nodeBg: 'bg-emerald-500',
+  },
 } satisfies Record<string, ActionConfig>;
 
 const getActionConfig = (aksi: string): ActionConfig => {

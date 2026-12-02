@@ -38,6 +38,14 @@ import {
 } from '@/Components/ui/dialog';
 import TicketReferenceCard from './TicketReferenceCard';
 import { AttachmentViewer } from '@/Components/AttachmentViewer';
+import {
+  IMAGE_ZOOM_MAX,
+  IMAGE_ZOOM_MIN,
+  IMAGE_ZOOM_STEP,
+  ImageZoomToolbar,
+  ZoomableImageCanvas,
+  clampImageZoom,
+} from '@/Components/ZoomableImageViewer';
 import type { TicketRoomSummary } from './ConversationList';
 import { useChatSound } from '@/hooks/useChatSound';
 import { subscribe, type ChatEvents } from '@/lib/realtime';
@@ -233,6 +241,9 @@ export function ChatWindow({
   const [loadingTickets, setLoadingTickets] = useState(false);
 
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [previewImageZoom, setPreviewImageZoom] = useState(100);
+  const [previewImageMaxZoom, setPreviewImageMaxZoom] = useState(IMAGE_ZOOM_MAX);
+  const previewBackdropMouseDownRef = useRef(false);
   const [showTicketSwitcher, setShowTicketSwitcher] = useState(false);
   const [ticketRoomSearch, setTicketRoomSearch] = useState('');
 
@@ -252,6 +263,54 @@ export function ChatWindow({
   const scrollToBottom = useCallback((smooth = true) => {
     messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
   }, []);
+
+  useEffect(() => {
+    setPreviewImageZoom(100);
+    setPreviewImageMaxZoom(IMAGE_ZOOM_MAX);
+    previewBackdropMouseDownRef.current = false;
+  }, [previewImage]);
+
+  useEffect(() => {
+    if (!previewImage) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setPreviewImage(null);
+      } else if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        setPreviewImageZoom((z) =>
+          clampImageZoom(z + IMAGE_ZOOM_STEP, IMAGE_ZOOM_MIN, previewImageMaxZoom),
+        );
+      } else if (event.key === '-' || event.key === '_') {
+        event.preventDefault();
+        setPreviewImageZoom((z) =>
+          clampImageZoom(z - IMAGE_ZOOM_STEP, IMAGE_ZOOM_MIN, previewImageMaxZoom),
+        );
+      } else if (event.key === '0') {
+        event.preventDefault();
+        setPreviewImageZoom(100);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewImage, previewImageMaxZoom]);
 
   useEffect(() => {
     setMessages(initialMessages);
@@ -1717,17 +1776,66 @@ export function ChatWindow({
       {/* Image Full Preview Modal */}
       {previewImage && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 z-50 bg-black/85 flex flex-col p-3 sm:p-5"
+          onMouseDown={(e) => {
+            previewBackdropMouseDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (previewBackdropMouseDownRef.current && e.target === e.currentTarget) {
+              setPreviewImage(null);
+            }
+
+            previewBackdropMouseDownRef.current = false;
+          }}
         >
-          <div className="relative max-w-4xl max-h-[90vh] overflow-hidden rounded-2xl">
-            <img src={previewImage} alt="Preview" className="max-h-[85vh] object-contain" />
-            <button
-              onClick={() => setPreviewImage(null)}
-              className="absolute top-3 right-3 bg-black/60 text-white p-2 rounded-full hover:bg-black"
-            >
-              <X className="h-5 w-5" />
-            </button>
+          <div
+            className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col rounded-2xl bg-slate-950/90 border border-slate-800 overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-slate-800 bg-slate-900/90 shrink-0">
+              <span className="text-xs sm:text-sm font-medium text-slate-200 truncate">
+                Preview Gambar
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <ImageZoomToolbar
+                  zoom={previewImageZoom}
+                  min={IMAGE_ZOOM_MIN}
+                  max={previewImageMaxZoom}
+                  onZoomOut={() =>
+                    setPreviewImageZoom((z) =>
+                      clampImageZoom(z - IMAGE_ZOOM_STEP, IMAGE_ZOOM_MIN, previewImageMaxZoom),
+                    )
+                  }
+                  onZoomIn={() =>
+                    setPreviewImageZoom((z) =>
+                      clampImageZoom(z + IMAGE_ZOOM_STEP, IMAGE_ZOOM_MIN, previewImageMaxZoom),
+                    )
+                  }
+                  onReset={() => setPreviewImageZoom(100)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setPreviewImage(null)}
+                  aria-label="Tutup preview gambar"
+                  title="Tutup (Esc)"
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700 hover:text-white transition"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <ZoomableImageCanvas
+              src={previewImage}
+              alt="Preview"
+              zoom={previewImageZoom}
+              onZoomChange={setPreviewImageZoom}
+              onMaxZoomChange={(nextMax) => {
+                setPreviewImageMaxZoom(nextMax);
+                setPreviewImageZoom((z) => clampImageZoom(z, IMAGE_ZOOM_MIN, nextMax));
+              }}
+              className="bg-slate-950/60"
+            />
           </div>
         </div>
       )}

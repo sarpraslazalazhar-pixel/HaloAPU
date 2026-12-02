@@ -6,8 +6,6 @@ import {
     FileText,
     Loader2,
     Search,
-    ZoomIn,
-    ZoomOut,
 } from 'lucide-react';
 import mammoth from 'mammoth';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -18,6 +16,26 @@ import {
     DialogTitle,
     DialogTrigger,
 } from '@/Components/ui/dialog';
+import {
+    IMAGE_ZOOM_MAX,
+    IMAGE_ZOOM_MIN,
+    IMAGE_ZOOM_STEP,
+    ImageZoomToolbar,
+    ZoomableImageCanvas,
+    clampImageZoom,
+} from '@/Components/ZoomableImageViewer';
+
+const DOCX_ZOOM_MIN = 50;
+
+const DOCX_ZOOM_MAX = 250;
+
+const DOCX_ZOOM_STEP = 15;
+
+const SHEET_ZOOM_MIN = 75;
+
+const SHEET_ZOOM_MAX = 150;
+
+const SHEET_ZOOM_STEP = 15;
 
 interface AttachmentItem {
     id: number;
@@ -106,6 +124,8 @@ function detectViewerKind(attachment: AttachmentItem): ViewerKind {
 
 function buildWordHtmlDocument(bodyHtml: string, zoomPercent: number): string {
     const scaleFactor = (zoomPercent / 100).toFixed(2);
+    const pageWidth = zoomPercent > 100 ? '820px' : '100%';
+    const pageMaxWidth = zoomPercent > 100 ? 'none' : '820px';
 
     return `<!DOCTYPE html>
 <html lang="id">
@@ -124,20 +144,20 @@ function buildWordHtmlDocument(bodyHtml: string, zoomPercent: number): string {
   }
   .word-canvas {
     min-height: 100%;
+    min-width: fit-content;
     padding: 28px 20px 44px;
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
   }
   .word-page {
-    width: 100%;
-    max-width: 820px;
+    width: ${pageWidth};
+    max-width: ${pageMaxWidth};
+    margin: 0 auto;
     background: #ffffff;
     border: 1px solid #dbe2ea;
     border-radius: 4px;
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
     padding: 36px 44px;
     zoom: ${scaleFactor};
+    overflow-x: auto;
     overflow-wrap: anywhere;
   }
   .word-page h1, .word-page h2, .word-page h3, .word-page h4 {
@@ -220,12 +240,15 @@ export function AttachmentViewer({
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    const [imageZoom, setImageZoom] = useState(100);
+    const [imageMaxZoom, setImageMaxZoom] = useState(IMAGE_ZOOM_MAX);
     const [docxBodyHtml, setDocxBodyHtml] = useState<string | null>(null);
     const [wordZoom, setWordZoom] = useState(100);
 
     const [spreadsheet, setSpreadsheet] = useState<SpreadsheetPreviewPayload | null>(null);
     const [activeSheetIdx, setActiveSheetIdx] = useState(0);
     const [searchQuery, setSearchQuery] = useState('');
+    const [sheetZoom, setSheetZoom] = useState(100);
 
     const abortRef = useRef<AbortController | null>(null);
 
@@ -249,12 +272,50 @@ export function AttachmentViewer({
 
         setLoading(false);
         setError(null);
+        setImageZoom(100);
+        setImageMaxZoom(IMAGE_ZOOM_MAX);
         setDocxBodyHtml(null);
         setWordZoom(100);
         setSpreadsheet(null);
         setActiveSheetIdx(0);
         setSearchQuery('');
+        setSheetZoom(100);
     }, [attachment.id, viewUrl, resolvedPreviewUrl]);
+
+    useEffect(() => {
+        if (!open || kind !== 'image') {
+            return;
+        }
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            const target = event.target;
+
+            if (
+                target instanceof HTMLElement &&
+                (target.tagName === 'INPUT' ||
+                    target.tagName === 'TEXTAREA' ||
+                    target.tagName === 'SELECT' ||
+                    target.isContentEditable)
+            ) {
+                return;
+            }
+
+            if (event.key === '+' || event.key === '=') {
+                event.preventDefault();
+                setImageZoom((z) => clampImageZoom(z + IMAGE_ZOOM_STEP, IMAGE_ZOOM_MIN, imageMaxZoom));
+            } else if (event.key === '-' || event.key === '_') {
+                event.preventDefault();
+                setImageZoom((z) => clampImageZoom(z - IMAGE_ZOOM_STEP, IMAGE_ZOOM_MIN, imageMaxZoom));
+            } else if (event.key === '0') {
+                event.preventDefault();
+                setImageZoom(100);
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [open, kind, imageMaxZoom]);
 
     useEffect(() => {
         return () => {
@@ -343,6 +404,11 @@ export function AttachmentViewer({
                 abortRef.current = null;
             }
 
+            setImageZoom(100);
+            setImageMaxZoom(IMAGE_ZOOM_MAX);
+            setWordZoom(100);
+            setSheetZoom(100);
+
             return;
         }
 
@@ -407,9 +473,14 @@ export function AttachmentViewer({
             });
     }, [currentSheet, searchQuery]);
 
-    const dialogMaxWidthClass = kind === 'spreadsheet' || kind === 'docx' || kind === 'pdf'
-        ? 'max-w-5xl'
-        : 'max-w-4xl';
+    const dialogMaxWidthClass =
+        kind === 'image' || kind === 'spreadsheet' || kind === 'docx' || kind === 'pdf'
+            ? 'sm:max-w-5xl max-w-5xl'
+            : 'sm:max-w-xl max-w-xl';
+
+    const sheetFontPx = Math.round((12 * sheetZoom) / 10) / 10;
+    const sheetColMinPx = Math.round((110 * sheetZoom) / 100);
+    const sheetCellMaxPx = Math.round((280 * sheetZoom) / 100);
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -442,37 +513,41 @@ export function AttachmentViewer({
                             </DialogTitle>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                            {kind === 'docx' && (
-                                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5">
-                                    <button
-                                        type="button"
-                                        onClick={() => setWordZoom((z) => Math.max(75, z - 10))}
-                                        className="p-1.5 text-slate-600 hover:bg-slate-100 rounded transition"
-                                        title="Perkecil"
-                                    >
-                                        <ZoomOut className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setWordZoom(100)}
-                                        className="px-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded transition"
-                                        title="Reset zoom 100%"
-                                    >
-                                        {wordZoom}%
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setWordZoom((z) => Math.min(150, z + 10))}
-                                        className="p-1.5 text-slate-600 hover:bg-slate-100 rounded transition"
-                                        title="Perbesar"
-                                    >
-                                        <ZoomIn className="w-3.5 h-3.5" />
-                                    </button>
-                                </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {kind === 'image' && (
+                                <ImageZoomToolbar
+                                    zoom={imageZoom}
+                                    min={IMAGE_ZOOM_MIN}
+                                    max={imageMaxZoom}
+                                    onZoomOut={() => setImageZoom((z) => clampImageZoom(z - IMAGE_ZOOM_STEP, IMAGE_ZOOM_MIN, imageMaxZoom))}
+                                    onZoomIn={() => setImageZoom((z) => clampImageZoom(z + IMAGE_ZOOM_STEP, IMAGE_ZOOM_MIN, imageMaxZoom))}
+                                    onReset={() => setImageZoom(100)}
+                                />
                             )}
 
-                            {kind === 'pdf' && (
+                            {kind === 'docx' && (
+                                <ImageZoomToolbar
+                                    zoom={wordZoom}
+                                    min={DOCX_ZOOM_MIN}
+                                    max={DOCX_ZOOM_MAX}
+                                    onZoomOut={() => setWordZoom((z) => Math.max(DOCX_ZOOM_MIN, z - DOCX_ZOOM_STEP))}
+                                    onZoomIn={() => setWordZoom((z) => Math.min(DOCX_ZOOM_MAX, z + DOCX_ZOOM_STEP))}
+                                    onReset={() => setWordZoom(100)}
+                                />
+                            )}
+
+                            {kind === 'spreadsheet' && currentSheet && (
+                                <ImageZoomToolbar
+                                    zoom={sheetZoom}
+                                    min={SHEET_ZOOM_MIN}
+                                    max={SHEET_ZOOM_MAX}
+                                    onZoomOut={() => setSheetZoom((z) => Math.max(SHEET_ZOOM_MIN, z - SHEET_ZOOM_STEP))}
+                                    onZoomIn={() => setSheetZoom((z) => Math.min(SHEET_ZOOM_MAX, z + SHEET_ZOOM_STEP))}
+                                    onReset={() => setSheetZoom(100)}
+                                />
+                            )}
+
+                            {(kind === 'pdf' || kind === 'image') && (
                                 <a
                                     href={viewUrl}
                                     target="_blank"
@@ -498,13 +573,17 @@ export function AttachmentViewer({
 
                 <div className="flex-1 min-h-0 flex flex-col bg-slate-100 overflow-hidden">
                     {kind === 'image' && (
-                        <div className="flex-1 flex items-center justify-center p-4 overflow-auto">
-                            <img
-                                src={viewUrl}
-                                alt={attachment.original_name}
-                                className="max-w-full max-h-full object-contain rounded shadow-sm bg-white"
-                            />
-                        </div>
+                        <ZoomableImageCanvas
+                            src={viewUrl}
+                            alt={attachment.original_name}
+                            zoom={imageZoom}
+                            onZoomChange={setImageZoom}
+                            onMaxZoomChange={(nextMax) => {
+                                setImageMaxZoom(nextMax);
+                                setImageZoom((z) => clampImageZoom(z, IMAGE_ZOOM_MIN, nextMax));
+                            }}
+                            downloadUrl={downloadUrl}
+                        />
                     )}
 
                     {kind === 'pdf' && (
@@ -644,7 +723,10 @@ export function AttachmentViewer({
                                             Tidak ada data yang cocok pada sheet ini.
                                         </div>
                                     ) : (
-                                        <table className="border-collapse text-xs text-slate-800 min-w-full">
+                                        <table
+                                            className="border-collapse text-slate-800 min-w-full"
+                                            style={{ fontSize: `${sheetFontPx}px` }}
+                                        >
                                             <thead className="sticky top-0 z-10 bg-slate-100">
                                                 <tr>
                                                     <th className="sticky left-0 z-20 w-12 min-w-[44px] border border-slate-300 bg-slate-200 px-2 py-1.5 text-center font-semibold text-slate-600">
@@ -653,7 +735,8 @@ export function AttachmentViewer({
                                                     {Array.from({ length: maxColumnCount }, (_, colIdx) => (
                                                         <th
                                                             key={colIdx}
-                                                            className="border border-slate-300 bg-slate-100 px-3 py-1.5 text-center font-semibold text-slate-600 min-w-[110px]"
+                                                            style={{ minWidth: `${sheetColMinPx}px` }}
+                                                            className="border border-slate-300 bg-slate-100 px-3 py-1.5 text-center font-semibold text-slate-600"
                                                         >
                                                             {currentSheet.columns?.[colIdx] || toColumnLetter(colIdx)}
                                                         </th>
@@ -675,7 +758,8 @@ export function AttachmentViewer({
                                                             return (
                                                                 <td
                                                                     key={colIdx}
-                                                                    className={`border border-slate-200 px-2.5 py-1.5 align-top whitespace-pre-wrap break-words max-w-[280px] ${
+                                                                    style={{ maxWidth: `${sheetCellMaxPx}px` }}
+                                                                    className={`border border-slate-200 px-2.5 py-1.5 align-top whitespace-pre-wrap break-words ${
                                                                         rowNumber === 1 ? 'font-semibold text-slate-900 bg-slate-100/60' : ''
                                                                     }`}
                                                                 >

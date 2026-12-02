@@ -18,9 +18,7 @@ class GeminiClient
 
     public function modelName(): string
     {
-        $model = trim((string) config('services.gemini.model', ''));
-
-        return $model !== '' ? $model : 'gemini-3.6-flash';
+        return trim((string) config('services.gemini.model', ''));
     }
 
     /**
@@ -42,6 +40,15 @@ class GeminiClient
         }
 
         $model = $this->modelName();
+        if ($model === '') {
+            return [
+                'ok' => false,
+                'status' => 0,
+                'data' => null,
+                'error' => 'GEMINI_MODEL belum dikonfigurasi di .env.',
+            ];
+        }
+
         $url = self::BASE_URL . '/' . rawurlencode($model) . ':generateContent';
 
         try {

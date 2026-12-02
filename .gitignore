@@ -45,3 +45,6 @@ skills-lock.json
 vendor.zip
 
 
+
+# Dokumentasi Word
+*.docx

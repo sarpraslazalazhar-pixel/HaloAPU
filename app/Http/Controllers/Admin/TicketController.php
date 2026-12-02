@@ -21,6 +21,7 @@ use App\Services\AdminTicketCreator;
 use App\Services\BookingService;
 use App\Services\DocumentContentService;
 use App\Services\EquipmentLoanService;
+use App\Services\FormFieldDateValidator;
 use App\Services\SlaCalculator;
 use App\Services\SparcIntegrationService;
 use App\Services\TicketChatBridgeService;
@@ -469,34 +470,29 @@ class TicketController extends Controller
             'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
         ]);
 
+        $formData = (array) $request->form_data;
         $formFields = FormField::where('sub_unit_id', $request->sub_unit_id)->get();
         foreach ($formFields as $field) {
             if (! $field->wajib || $field->isUpload() || $field->tipe_field === 'info_peraturan') {
                 continue;
             }
-            if ($field->parent_field_id) {
-                $parentValue = $request->form_data[(string) $field->parent_field_id] ?? null;
-                $normalize = fn (string $s): string => rtrim(strtolower(trim($s)), ': ');
-                $triggerNorm = $normalize((string) $field->trigger_value);
-                $isMatched = is_array($parentValue)
-                    ? collect($parentValue)->contains(fn ($v) => $normalize((string) $v) === $triggerNorm)
-                    : $normalize((string) $parentValue) === $triggerNorm;
-                if (! $isMatched) {
-                    continue;
-                }
+            if (! FormFieldDateValidator::isFieldVisible($field, $formData)) {
+                continue;
             }
             $fieldKey = (string) $field->id;
-            if (empty($request->form_data[$fieldKey])) {
+            if (empty($formData[$fieldKey])) {
                 return back()->withErrors([
                     'form_data.'.$fieldKey => "Field \"{$field->label}\" wajib diisi.",
                 ]);
             }
         }
 
+        $formData = FormFieldDateValidator::validateAndNormalize($formFields, $formData);
+
         $subUnit = SubUnit::findOrFail($request->sub_unit_id);
         $subUnit->load('formFields');
-        $window = TicketSlaSchedule::window(TicketSlaSchedule::inputs($subUnit, $formFields, $request->form_data));
-        $formDeadline = TicketSlaSchedule::extensionDeadline(TicketSlaSchedule::extensionInput($subUnit, $formFields, $request->form_data));
+        $window = TicketSlaSchedule::window(TicketSlaSchedule::inputs($subUnit, $formFields, $formData));
+        $formDeadline = TicketSlaSchedule::extensionDeadline(TicketSlaSchedule::extensionInput($subUnit, $formFields, $formData));
 
         $admin = auth('admin')->user();
 
@@ -504,7 +500,7 @@ class TicketController extends Controller
             'data' => [
                 'unit_id' => (int) $request->unit_id,
                 'sub_unit_id' => (int) $request->sub_unit_id,
-                'form_data' => $request->form_data,
+                'form_data' => $formData,
                 'attachments' => (array) $request->file('attachments'),
                 'general_attachments' => (array) $request->file('general_attachments'),
             ],

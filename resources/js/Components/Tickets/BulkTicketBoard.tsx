@@ -20,6 +20,7 @@ import {
   AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
 import DynamicField, { isDynamicFieldVisible } from '@/Components/DynamicForm/DynamicField';
+import { validateDateFieldValue } from '@/lib/dateFieldBounds';
 import { FormField, FormFieldValue } from '@/types';
 import {
   DndContext,
@@ -337,6 +338,14 @@ export function BulkTicketBoard({
 
     if (requiredMissing) return false;
 
+    const dateInvalid = visibleFields.some(
+      field => field.tipe_field === 'tanggal'
+        && isFilledValue(row.form_data[String(field.id)])
+        && validateDateFieldValue(field, row.form_data[String(field.id)]) !== null,
+    );
+
+    if (dateInvalid) return false;
+
     const uploads = visibleUploads(row);
     const requiredUploads = uploads.filter(field => field.wajib);
 
@@ -604,6 +613,44 @@ export function BulkTicketBoard({
 
     if (submittingRef.current || locked) return;
 
+    const clientDateErrors: Record<number, RowErrorMap> = {};
+
+    rows.forEach(row => {
+      const subUnit = findSubUnit(row);
+
+      if (!subUnit) return;
+
+      subUnit.form_fields.forEach(field => {
+        if (field.tipe_field !== 'tanggal' || !isDynamicFieldVisible(field, row.form_data)) {
+          return;
+        }
+
+        const val = row.form_data[String(field.id)];
+
+        if (!isFilledValue(val)) return;
+
+        const errMsg = validateDateFieldValue(field, val);
+
+        if (errMsg) {
+          clientDateErrors[row.id] ??= {};
+          clientDateErrors[row.id][`form_data.${field.id}`] = errMsg;
+        }
+      });
+    });
+
+    if (Object.keys(clientDateErrors).length > 0) {
+      setRowErrors(prev => ({ ...prev, ...clientDateErrors }));
+      setDialogAttempted(true);
+
+      const firstBad = rows.find(row => Boolean(clientDateErrors[row.id]));
+
+      if (firstBad) setOpenRowId(firstBad.id);
+
+      setFocusSummaryToken(token => token + 1);
+
+      return;
+    }
+
     submittingRef.current = true;
     const snapshot = rows;
     const order = snapshot.map(row => row.id);
@@ -690,6 +737,29 @@ export function BulkTicketBoard({
   const openTarget = openRow ? resolvedTarget(openRow, openUploads) : 'general';
   const openTargetField = openUploads.find(field => String(field.id) === openTarget);
   const openNonUploadFields = (openSubUnit?.form_fields ?? []).filter(field => !isUploadField(field));
+
+  const openDateErrors: Record<string, string> = {};
+
+  if (openRow) {
+    openNonUploadFields.forEach(field => {
+      if (field.tipe_field !== 'tanggal' || !isDynamicFieldVisible(field, openRow.form_data)) {
+        return;
+      }
+
+      const val = openRow.form_data[String(field.id)];
+
+      if (!isFilledValue(val)) return;
+
+      const dateError = validateDateFieldValue(field, val);
+
+      if (dateError) {
+        openDateErrors[`form_data.${field.id}`] = dateError;
+      }
+    });
+  }
+
+  const resolvedOpenErrors = dialogAttempted ? { ...openDateErrors, ...openRowErrors } : openDateErrors;
+
   const openConfirm = pendingConfirm ? rows.find(row => row.id === pendingConfirm.rowId) : undefined;
   const confirmIndex = openConfirm ? rows.findIndex(row => row.id === openConfirm.id) + 1 : 0;
 
@@ -981,7 +1051,7 @@ export function BulkTicketBoard({
                       ? value.map(item => String(item))
                       : value);
                   }}
-                  errors={dialogAttempted ? openRowErrors : {}}
+                  errors={resolvedOpenErrors}
                 />
               )}
 

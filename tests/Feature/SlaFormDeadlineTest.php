@@ -70,7 +70,16 @@ class SlaFormDeadlineTest extends TestCase
     private function field(int $id, int $subUnitId, string $label, string $type, ?bool $flag): FormField
     {
         $f = new FormField();
-        $f->forceFill(['id' => $id, 'sub_unit_id' => $subUnitId, 'label' => $label, 'tipe_field' => $type, 'wajib' => false, 'urutan' => $id, 'extends_resolution_sla' => $flag])->save();
+        $f->forceFill([
+            'id' => $id,
+            'sub_unit_id' => $subUnitId,
+            'label' => $label,
+            'tipe_field' => $type,
+            'wajib' => false,
+            'urutan' => $id,
+            'extends_resolution_sla' => $flag,
+            'restrict_to_submission_month' => false,
+        ])->save();
 
         return $f;
     }

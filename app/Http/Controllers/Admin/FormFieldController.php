@@ -70,6 +70,7 @@ class FormFieldController extends Controller
             'parent_field_id' => 'nullable|exists:form_fields,id',
             'trigger_value' => 'nullable|string|max:255',
             'extends_resolution_sla' => 'nullable|boolean',
+            'restrict_to_submission_month' => 'nullable|boolean',
         ]);
 
         // Set urutan otomatis (terakhir)
@@ -77,6 +78,7 @@ class FormFieldController extends Controller
         $validated['urutan'] = $maxUrutan + 1;
         $validated['sub_unit_id'] = $subUnit->id;
         $validated = $this->normalizeSlaFlag($request, $validated, $subUnit->id);
+        $validated = $this->normalizeDateMonthFlag($request, $validated);
 
         $this->saveWithSlaGuard(fn () => FormField::create($validated));
 
@@ -99,9 +101,11 @@ class FormFieldController extends Controller
             'parent_field_id' => 'nullable|exists:form_fields,id',
             'trigger_value' => 'nullable|string|max:255',
             'extends_resolution_sla' => 'nullable|boolean',
+            'restrict_to_submission_month' => 'nullable|boolean',
         ]);
 
         $validated = $this->normalizeSlaFlag($request, $validated, $formField->sub_unit_id, $formField);
+        $validated = $this->normalizeDateMonthFlag($request, $validated, $formField);
 
         $this->saveWithSlaGuard(fn () => $formField->update($validated));
 
@@ -175,6 +179,28 @@ class FormFieldController extends Controller
         }
 
         $validated['extends_resolution_sla'] = $flag ? true : null;
+
+        return $validated;
+    }
+
+    /**
+     * Normalisasi opsi batas pilihan bulan untuk field bertipe tanggal.
+     */
+    private function normalizeDateMonthFlag(Request $request, array $validated, ?FormField $existing = null): array
+    {
+        if (($validated['tipe_field'] ?? null) !== 'tanggal') {
+            $validated['restrict_to_submission_month'] = false;
+
+            return $validated;
+        }
+
+        if ($request->has('restrict_to_submission_month')) {
+            $validated['restrict_to_submission_month'] = $request->boolean('restrict_to_submission_month');
+        } elseif ($existing === null || $existing->tipe_field !== 'tanggal') {
+            $validated['restrict_to_submission_month'] = true;
+        } else {
+            $validated['restrict_to_submission_month'] = (bool) ($existing->restrict_to_submission_month ?? true);
+        }
 
         return $validated;
     }

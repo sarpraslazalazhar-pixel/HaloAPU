@@ -21,6 +21,7 @@ import {
  arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { isDateFieldRestrictedToSubmissionMonth } from '@/lib/dateFieldBounds';
 
 interface Unit {
  id: number;
@@ -41,6 +42,7 @@ interface FormField {
  tipe_field: string;
  wajib: boolean;
   extends_resolution_sla?: boolean | null;
+  restrict_to_submission_month?: boolean | null;
   opsi: string[] | null;
  parent_field_id: number | null;
  trigger_value: string | null;
@@ -88,10 +90,26 @@ function SortableField({ field, onEdit, onDelete }: { field: FormField, onEdit: 
  </span>
  )}
  </div>
- <div className="text-sm text-gray-500 mt-1 flex items-center gap-2">
+ <div className="text-sm text-gray-500 mt-1 flex flex-wrap items-center gap-2">
  <span className="bg-blue-50 text-blue-700 px-2 py-0.5 rounded text-xs border border-blue-200">
  {field.tipe_field.replace('_', ' ')}
  </span>
+ {field.tipe_field === 'tanggal' && (
+ <span
+   className={`px-2 py-0.5 rounded text-xs border font-medium ${
+     isDateFieldRestrictedToSubmissionMonth(field)
+       ? 'bg-amber-50 text-amber-700 border-amber-200'
+       : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+   }`}
+ >
+   {isDateFieldRestrictedToSubmissionMonth(field) ? 'Maks. Bulan Pengajuan' : 'Bebas Bulan'}
+ </span>
+ )}
+ {field.tipe_field === 'tanggal' && field.extends_resolution_sla && (
+ <span className="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded text-xs border border-indigo-200 font-medium">
+   Perpanjang SLA
+ </span>
+ )}
  {field.parent_field_id && (
  <span className="text-xs text-orange-600 bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
  Cabang jika: {field.trigger_value}
@@ -130,6 +148,7 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  tipe_field: 'teks_pendek',
  wajib: false,
     extends_resolution_sla: false,
+    restrict_to_submission_month: true,
     // SAFETY: opsi represents string array options for select/radio/checkbox fields.
  opsi: [] as string[],
  // SAFETY: parent_field_id can be empty string initially before numeric selection or empty form state.
@@ -184,6 +203,7 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  tipe_field: field.tipe_field,
  wajib: field.wajib,
       extends_resolution_sla: !!field.extends_resolution_sla,
+      restrict_to_submission_month: field.tipe_field === 'tanggal' ? field.restrict_to_submission_month !== false : false,
       opsi: field.opsi || [],
  parent_field_id: field.parent_field_id || '',
  trigger_value: field.trigger_value || '',
@@ -238,7 +258,8 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  const payload = {
  ...currentData,
  parent_field_id: currentData.parent_field_id ? Number(currentData.parent_field_id) : null,
-      extends_resolution_sla: currentData.tipe_field === 'tanggal' && !!currentData.extends_resolution_sla
+      extends_resolution_sla: currentData.tipe_field === 'tanggal' && !!currentData.extends_resolution_sla,
+      restrict_to_submission_month: currentData.tipe_field === 'tanggal' && currentData.restrict_to_submission_month !== false,
  };
 
  if (editMode && currentFieldId) {
@@ -289,8 +310,24 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  <span className="font-medium text-gray-700">{child.label}</span>
  {child.wajib && <span className="bg-red-100 text-red-700 text-[10px] px-1.5 py-0.5 rounded-full font-medium">Wajib</span>}
  </div>
- <div className="text-xs text-gray-500 mt-1">
- {child.tipe_field.replace('_', ' ')} • Pemicu: <strong>{child.trigger_value}</strong>
+ <div className="text-xs text-gray-500 mt-1 flex flex-wrap items-center gap-1.5">
+ <span>{child.tipe_field.replace('_', ' ')} • Pemicu: <strong>{child.trigger_value}</strong></span>
+ {child.tipe_field === 'tanggal' && (
+ <span
+   className={`px-1.5 py-0.5 rounded text-[10px] border font-medium ${
+     isDateFieldRestrictedToSubmissionMonth(child)
+       ? 'bg-amber-50 text-amber-700 border-amber-200'
+       : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+   }`}
+ >
+   {isDateFieldRestrictedToSubmissionMonth(child) ? 'Maks. Bulan Pengajuan' : 'Bebas Bulan'}
+ </span>
+ )}
+ {child.tipe_field === 'tanggal' && child.extends_resolution_sla && (
+ <span className="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded text-[10px] border border-indigo-200 font-medium">
+   Perpanjang SLA
+ </span>
+ )}
  </div>
  </div>
  <div className="flex gap-2">
@@ -388,7 +425,18 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  <select 
  className="w-full border rounded-md p-2"
  value={data.tipe_field}
- onChange={e => { const v = e.target.value; setData(d => ({ ...d, tipe_field: v, extends_resolution_sla: v === 'tanggal' ? d.extends_resolution_sla : false })); }}
+ onChange={e => {
+   const v = e.target.value;
+
+   setData(d => ({
+     ...d,
+     tipe_field: v,
+     extends_resolution_sla: v === 'tanggal' ? d.extends_resolution_sla : false,
+     restrict_to_submission_month: v === 'tanggal'
+       ? (d.tipe_field === 'tanggal' ? d.restrict_to_submission_month : true)
+       : false,
+   }));
+ }}
  >
  {tipeFields.map(tipe => (
  <option key={tipe} value={tipe}>{tipe.replace('_', ' ').toUpperCase()}</option>
@@ -409,23 +457,79 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  </div>
 
               {data.tipe_field === 'tanggal' && (
-                <div className="rounded-md border p-3 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      id="extends_resolution_sla"
-                      checked={!!data.extends_resolution_sla}
-                      disabled={!!otherSlaField && !data.extends_resolution_sla}
-                      onChange={e => { setSlaError(null); setData('extends_resolution_sla', e.target.checked); }}
-                      className="rounded"
-                    />
-                    <label htmlFor="extends_resolution_sla" className="text-sm font-medium cursor-pointer">Gunakan untuk memperpanjang SLA penyelesaian</label>
+                <div className="space-y-3">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                    <p className="text-xs font-semibold text-slate-800">Batas Pilihan Bulan</p>
+                    <div className="space-y-2">
+                      <label
+                        className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition-colors ${
+                          data.restrict_to_submission_month !== false
+                            ? 'border-amber-300 bg-amber-50/80'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="restrict_to_submission_month"
+                          checked={data.restrict_to_submission_month !== false}
+                          onChange={() => setData('restrict_to_submission_month', true)}
+                          className="mt-0.5 text-amber-600"
+                        />
+                        <span className="space-y-0.5">
+                          <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                            <span>Maksimal akhir bulan pengajuan</span>
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                              Default
+                            </span>
+                          </span>
+                          <span className="block text-[11px] text-slate-600 leading-relaxed">
+                            Mulai hari ini sampai akhir bulan saat tiket diajukan (tidak bisa melewati bulan tersebut).
+                          </span>
+                        </span>
+                      </label>
+
+                      <label
+                        className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition-colors ${
+                          data.restrict_to_submission_month === false
+                            ? 'border-emerald-300 bg-emerald-50/70'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="restrict_to_submission_month"
+                          checked={data.restrict_to_submission_month === false}
+                          onChange={() => setData('restrict_to_submission_month', false)}
+                          className="mt-0.5 text-emerald-600"
+                        />
+                        <span className="space-y-0.5">
+                          <span className="block text-xs font-semibold text-slate-900">Bebas pilih bulan</span>
+                          <span className="block text-[11px] text-slate-600 leading-relaxed">
+                            Pilih jika pengaju diperbolehkan memilih tanggal hingga bulan/tahun bebas.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
                   </div>
-                  <p className="text-xs text-gray-500">Jika tanggal ini lebih akhir dari deadline SLA, tiket dapat diselesaikan sampai pukul 23:59 pada tanggal tersebut.</p>
-                  {otherSlaField && !data.extends_resolution_sla && (
-                    <p className="text-xs text-amber-600">Field "{otherSlaField.label}" sudah digunakan. Nonaktifkan field tersebut terlebih dahulu.</p>
-                  )}
-                  {slaError && <div className="text-red-500 text-xs">{slaError}</div>}
+
+                  <div className="rounded-md border p-3 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        id="extends_resolution_sla"
+                        checked={!!data.extends_resolution_sla}
+                        disabled={!!otherSlaField && !data.extends_resolution_sla}
+                        onChange={e => { setSlaError(null); setData('extends_resolution_sla', e.target.checked); }}
+                        className="rounded"
+                      />
+                      <label htmlFor="extends_resolution_sla" className="text-sm font-medium cursor-pointer">Gunakan untuk memperpanjang SLA penyelesaian</label>
+                    </div>
+                    <p className="text-xs text-gray-500">Jika tanggal ini lebih akhir dari deadline SLA, tiket dapat diselesaikan sampai pukul 23:59 pada tanggal tersebut.</p>
+                    {otherSlaField && !data.extends_resolution_sla && (
+                      <p className="text-xs text-amber-600">Field "{otherSlaField.label}" sudah digunakan. Nonaktifkan field tersebut terlebih dahulu.</p>
+                    )}
+                    {slaError && <div className="text-red-500 text-xs">{slaError}</div>}
+                  </div>
                 </div>
               )}
 

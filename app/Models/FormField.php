@@ -16,7 +16,8 @@ class FormField extends Model
 
     protected $fillable = [
         'sub_unit_id', 'label', 'tipe_field', 'wajib', 'opsi',
-        'parent_field_id', 'trigger_value', 'urutan', 'extends_resolution_sla'
+        'parent_field_id', 'trigger_value', 'urutan', 'extends_resolution_sla',
+        'restrict_to_submission_month',
     ];
 
     protected $casts = [
@@ -27,6 +28,7 @@ class FormField extends Model
         'opsi'           => 'array',
         'wajib'          => 'boolean',
         'extends_resolution_sla' => 'boolean',
+        'restrict_to_submission_month' => 'boolean',
     ];
 
     protected static function booted()
@@ -57,5 +59,10 @@ class FormField extends Model
     public function isUpload(): bool
     {
         return in_array($this->tipe_field, ['upload_gambar', 'upload_file']);
+    }
+
+    public function isRestrictedToSubmissionMonth(): bool
+    {
+        return $this->tipe_field === 'tanggal' && ($this->restrict_to_submission_month ?? true);
     }
 }

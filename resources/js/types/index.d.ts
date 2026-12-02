@@ -53,6 +53,8 @@ export interface FormField {
  label: string;
  tipe_field: string;
  wajib: boolean;
+ extends_resolution_sla?: boolean | null;
+ restrict_to_submission_month?: boolean | null;
  opsi: string[] | null;
  parent_field_id: number | null;
  trigger_value: string | null;

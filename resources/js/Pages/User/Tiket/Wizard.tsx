@@ -8,6 +8,7 @@ import { Label } from '@/Components/ui/label';
 import { RadioCardGrid } from '@/Components/RadioCardGrid';
 import { useDependentDropdown } from '@/hooks/useDependentDropdown';
 import DynamicField, { normalizeOption } from '@/Components/DynamicForm/DynamicField';
+import { validateDateFieldValue } from '@/lib/dateFieldBounds';
 import axios from 'axios';
 import { FormField as FormFieldType } from '@/types';
 import { FileDropzone } from '@/Components/FileDropzone';
@@ -205,11 +206,25 @@ export default function Wizard({ unitList }: WizardProps) {
       nonUploadFields.forEach(field => {
         const isVisible = isFieldVisible(field);
 
-        if (isVisible && field.wajib && field.tipe_field !== 'info_peraturan') {
-          const val = data.form_data[field.id];
+        if (!isVisible || field.tipe_field === 'info_peraturan') {
+          return;
+        }
 
-          if (val === undefined || val === null || val === '' || (Array.isArray(val) && val.length === 0)) {
-            setError(`form_data.${field.id}`, `${field.label} wajib diisi`);
+        const val = data.form_data[field.id];
+        const isEmpty = val === undefined || val === null || val === '' || (Array.isArray(val) && val.length === 0);
+
+        if (field.wajib && isEmpty) {
+          setError(`form_data.${field.id}`, `${field.label} wajib diisi`);
+          isValid = false;
+
+          return;
+        }
+
+        if (!isEmpty && field.tipe_field === 'tanggal') {
+          const dateError = validateDateFieldValue(field, val);
+
+          if (dateError) {
+            setError(`form_data.${field.id}`, dateError);
             isValid = false;
           }
         }
@@ -239,10 +254,20 @@ export default function Wizard({ unitList }: WizardProps) {
       setDirection(1);
       setActiveStep(prev => Math.min(prev + 1, STEPS.length - 1));
     } else {
+      const hasDateError = activeStep === 1 && nonUploadFields.some(field => {
+        if (!isFieldVisible(field) || field.tipe_field !== 'tanggal') return false;
+
+        const val = data.form_data[field.id];
+
+        return val !== undefined && val !== null && val !== '' && validateDateFieldValue(field, val) !== null;
+      });
+
       Swal.fire({
         icon: 'error',
-        title: 'Data Belum Lengkap',
-        text: 'Harap lengkapi semua isian yang wajib sebelum melanjutkan.',
+        title: hasDateError ? 'Tanggal Tidak Valid' : 'Data Belum Lengkap',
+        text: hasDateError
+          ? 'Periksa kembali pilihan tanggal agar sesuai batas aturan layanan.'
+          : 'Harap lengkapi semua isian yang wajib sebelum melanjutkan.',
         confirmButtonColor: '#3b82f6'
       });
     }

@@ -8,12 +8,18 @@ import type { DynamicFieldValue } from '@/Components/DynamicForm/DynamicField';
 import { Save } from 'lucide-react';
 
 const PRIORITIES = ['Rendah', 'Sedang', 'Tinggi', 'Urgen'];
+
 const NON_EDITABLE_TYPES = ['upload_gambar', 'upload_file', 'info_peraturan'];
 
 interface EditTicketFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  ticket: { id: number; priority?: string | null; form_data?: Record<string, unknown> | null };
+  ticket: {
+    id: number;
+    priority?: string | null;
+    created_at?: string | null;
+    form_data?: Record<string, DynamicFieldValue> | null;
+  };
   formFields: FormField[];
 }
 
@@ -21,7 +27,7 @@ export default function EditTicketFormDialog({ open, onOpenChange, ticket, formF
   const editableFields = formFields.filter((f) => !NON_EDITABLE_TYPES.includes(f.tipe_field));
 
   const { data, setData, patch, processing, errors, reset, clearErrors } = useForm({
-    form_data: (ticket.form_data ?? {}) as Record<string, DynamicFieldValue>,
+    form_data: ticket.form_data ?? {},
     priority: ticket.priority || '',
     edit_reason: '',
   });
@@ -55,7 +61,10 @@ export default function EditTicketFormDialog({ open, onOpenChange, ticket, formF
             fields={editableFields}
             values={data.form_data}
             onChange={(fieldId, value) => setData('form_data', { ...data.form_data, [String(fieldId)]: value })}
+            // SAFETY: Inertia useForm errors maps field keys (`form_data.<id>`) to validation message strings.
             errors={errors as Record<string, string>}
+            referenceDate={ticket.created_at}
+            initialValues={ticket.form_data ?? undefined}
           />
 
           <div className="space-y-2">

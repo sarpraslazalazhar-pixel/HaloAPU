@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\FormField;
 use App\Models\SubUnit;
+use App\Services\FormFieldDateValidator;
 use App\Services\TicketFormEditor;
 use App\Services\TicketSlaSchedule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -273,6 +274,15 @@ class BulkStoreTicketRequest extends FormRequest
             if (! $this->valueMatchesType($field, $value)) {
                 $errors->add($prefix."form_data.{$key}", "Field \"{$field->label}\" tidak valid.");
                 $failed = true;
+                continue;
+            }
+
+            if ($field->tipe_field === 'tanggal') {
+                $dateError = FormFieldDateValidator::validateValue($field, $value);
+                if ($dateError !== null) {
+                    $errors->add($prefix."form_data.{$key}", $dateError);
+                    $failed = true;
+                }
             }
         }
 

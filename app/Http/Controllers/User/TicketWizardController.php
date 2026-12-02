@@ -13,6 +13,7 @@ use App\Models\TicketLog;
 use App\Models\Unit;
 use App\Notifications\TicketCreatedAdminNotification;
 use App\Notifications\TicketCreatedUserNotification;
+use App\Services\FormFieldDateValidator;
 use App\Services\SlaCalculator;
 use App\Services\SparcIntegrationService;
 use App\Services\TicketSlaSchedule;
@@ -57,36 +58,31 @@ class TicketWizardController extends Controller
         ]);
 
         // Validasi form_data berdasarkan form_fields yang wajib (hanya yg visible)
+        $formData = (array) $request->form_data;
         $formFields = FormField::where('sub_unit_id', $request->sub_unit_id)->get();
         foreach ($formFields as $field) {
             if (! $field->wajib || $field->isUpload() || $field->tipe_field === 'info_peraturan') {
                 continue;
             }
             // Skip hidden conditional fields
-            if ($field->parent_field_id) {
-                $parentValue = $request->form_data[(string) $field->parent_field_id] ?? null;
-                $normalize = fn (string $s): string => rtrim(strtolower(trim($s)), ': ');
-                $triggerNorm = $normalize((string) $field->trigger_value);
-                $isMatched = is_array($parentValue)
-                    ? collect($parentValue)->contains(fn ($v) => $normalize((string) $v) === $triggerNorm)
-                    : $normalize((string) $parentValue) === $triggerNorm;
-                if (! $isMatched) {
-                    continue;
-                }
+            if (! FormFieldDateValidator::isFieldVisible($field, $formData)) {
+                continue;
             }
             $fieldKey = (string) $field->id;
-            if (! isset($request->form_data[$fieldKey]) || empty($request->form_data[$fieldKey])) {
+            if (! isset($formData[$fieldKey]) || empty($formData[$fieldKey])) {
                 return back()->withErrors([
                     'form_data.'.$fieldKey => "Field \"{$field->label}\" wajib diisi.",
                 ]);
             }
         }
 
-        $subUnit = SubUnit::findOrFail($request->sub_unit_id);
-        $window = TicketSlaSchedule::window(TicketSlaSchedule::inputs($subUnit, $formFields, $request->form_data));
-        $formDeadline = TicketSlaSchedule::extensionDeadline(TicketSlaSchedule::extensionInput($subUnit, $formFields, $request->form_data));
+        $formData = FormFieldDateValidator::validateAndNormalize($formFields, $formData);
 
-        $ticket = DB::transaction(function () use ($request, $formFields, $slaCalculator, $subUnit, $window, $formDeadline) {
+        $subUnit = SubUnit::findOrFail($request->sub_unit_id);
+        $window = TicketSlaSchedule::window(TicketSlaSchedule::inputs($subUnit, $formFields, $formData));
+        $formDeadline = TicketSlaSchedule::extensionDeadline(TicketSlaSchedule::extensionInput($subUnit, $formFields, $formData));
+
+        $ticket = DB::transaction(function () use ($request, $formData, $formFields, $slaCalculator, $subUnit, $window, $formDeadline) {
             $isWorkingHours = $slaCalculator->isWithinWorkingHours(now());
             $initialStatus = $isWorkingHours ? 'open' : 'pending';
 
@@ -100,7 +96,7 @@ class TicketWizardController extends Controller
                 'jabatan_id' => $user->jabatan_id,
                 'unit_id' => $request->unit_id,
                 'sub_unit_id' => $request->sub_unit_id,
-                'form_data' => $request->form_data,
+                'form_data' => $formData,
                 'status' => $initialStatus,
                 'assignment_resume_status' => $isWorkingHours ? null : 'open',
                 'source' => 'web',
@@ -184,19 +180,19 @@ class TicketWizardController extends Controller
 
             // 5. Integrasi Live Monitor (Booking Aset Generik)
             if ($subUnit->is_monitored) {
-                $assetName = $request->form_data[(string) $subUnit->monitor_asset_field_id] ?? 'Aset Tidak Diketahui';
+                $assetName = $formData[(string) $subUnit->monitor_asset_field_id] ?? 'Aset Tidak Diketahui';
 
                 // Ambil tanggal terpisah jika ada, atau gunakan default hari ini
                 $dateStr = $subUnit->monitor_date_field_id
-                    ? ($request->form_data[(string) $subUnit->monitor_date_field_id] ?? now()->format('Y-m-d'))
+                    ? ($formData[(string) $subUnit->monitor_date_field_id] ?? now()->format('Y-m-d'))
                     : null;
 
                 $endDateStr = $subUnit->monitor_end_date_field_id
-                    ? ($request->form_data[(string) $subUnit->monitor_end_date_field_id] ?? $dateStr ?? now()->format('Y-m-d'))
+                    ? ($formData[(string) $subUnit->monitor_end_date_field_id] ?? $dateStr ?? now()->format('Y-m-d'))
                     : $dateStr;
 
-                $startFieldVal = $request->form_data[(string) $subUnit->monitor_start_field_id] ?? now();
-                $endFieldVal = $request->form_data[(string) $subUnit->monitor_end_field_id] ?? now()->addHour();
+                $startFieldVal = $formData[(string) $subUnit->monitor_start_field_id] ?? now();
+                $endFieldVal = $formData[(string) $subUnit->monitor_end_field_id] ?? now()->addHour();
 
                 // Jika ada field tanggal terpisah, gabungkan tanggal dan jam
                 if ($dateStr) {

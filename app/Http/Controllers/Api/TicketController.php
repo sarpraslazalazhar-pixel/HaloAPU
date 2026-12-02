@@ -19,6 +19,7 @@ use App\Notifications\TicketCreatedAdminNotification;
 use App\Notifications\TicketCreatedUserNotification;
 use App\Services\BookingService;
 use App\Services\EquipmentLoanService;
+use App\Services\FormFieldDateValidator;
 use App\Services\SlaCalculator;
 use App\Services\SparcIntegrationService;
 use App\Services\TicketChatBridgeService;
@@ -475,6 +476,7 @@ class TicketController extends Controller
         }
 
         $apiFields = $subUnit->formFields()->get();
+        $formData = FormFieldDateValidator::validateAndNormalize($apiFields, $formData);
         $window = TicketSlaSchedule::window(TicketSlaSchedule::inputs($subUnit, $apiFields, $formData));
         $formDeadline = TicketSlaSchedule::extensionDeadline(TicketSlaSchedule::extensionInput($subUnit, $apiFields, $formData));
 
@@ -762,6 +764,7 @@ class TicketController extends Controller
                 'options' => $field->opsi ?? [],
                 'parentFieldId' => $field->parent_field_id,
                 'triggerValue' => $field->trigger_value,
+                'restrict_to_submission_month' => $field->isRestrictedToSubmissionMonth(),
             ];
         });
 

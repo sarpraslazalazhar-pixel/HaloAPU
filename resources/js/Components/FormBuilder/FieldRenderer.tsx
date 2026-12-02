@@ -2,15 +2,25 @@ import React, { useId, useState } from 'react';
 import { FormField } from '@/types';
 import { CheckCircle2, Edit2 } from 'lucide-react';
 import ImageEditorModal from './ImageEditorModal';
+import { getDateFieldBounds, isDateFieldRestrictedToSubmissionMonth, parseStrictDateInput } from '@/lib/dateFieldBounds';
 
 interface FieldRendererProps {
  field: FormField;
  value: any;
  onChange: (fieldId: number, value: any) => void;
  errors?: Record<string, string>;
+ referenceDate?: string | null;
+ initialValue?: unknown;
 }
 
-export default function FieldRenderer({ field, value, onChange, errors }: FieldRendererProps) {
+export default function FieldRenderer({
+ field,
+ value,
+ onChange,
+ errors,
+ referenceDate,
+ initialValue,
+}: FieldRendererProps) {
  const error = errors?.[`form_data.${field.id}`];
  const errorClass = error ? 'border-red-500' : 'border-gray-300';
  const fieldId = useId();
@@ -18,6 +28,7 @@ export default function FieldRenderer({ field, value, onChange, errors }: FieldR
  const errorId = `${fieldId}-error`;
  const isButtonGroup = field.tipe_field === 'radio' || field.tipe_field === 'multi_pilih';
  const describedBy = error ? errorId : undefined;
+
  const inputA11y = {
   id: fieldId,
   'aria-invalid': !!error,
@@ -63,17 +74,32 @@ export default function FieldRenderer({ field, value, onChange, errors }: FieldR
  />
  );
  case 'tanggal': {
- const todayDate = new Date();
- todayDate.setMinutes(todayDate.getMinutes() - todayDate.getTimezoneOffset());
- const minDate = todayDate.toISOString().split('T')[0];
+ const bounds = getDateFieldBounds(field, referenceDate);
+ const rawValue = value === null || value === undefined ? '' : String(value).trim();
+ const rawInitial = initialValue === null || initialValue === undefined ? '' : String(initialValue).trim();
+ const normalizedValue = rawValue !== '' ? parseStrictDateInput(rawValue) : null;
+ const normalizedInitial = rawInitial !== '' ? parseStrictDateInput(rawInitial) : null;
+
+ const isUntouchedLegacy = Boolean(
+   referenceDate
+   && normalizedValue
+   && normalizedInitial
+   && normalizedValue === normalizedInitial
+   && (normalizedValue < bounds.minDate || (bounds.maxDate && normalizedValue > bounds.maxDate))
+ );
+
+ const effectiveMin = isUntouchedLegacy ? undefined : bounds.minDate;
+ const effectiveMax = isUntouchedLegacy ? undefined : bounds.maxDate;
 
  return (
+ <div className="space-y-1">
  <input
  type="date"
  {...inputA11y}
  className={`w-full border rounded-md p-2 ${errorClass}`}
  value={value || ''}
- min={minDate}
+ min={effectiveMin}
+ max={effectiveMax}
  onChange={e => onChange(field.id, e.target.value)}
  onClick={(e) => {
   try {
@@ -84,6 +110,12 @@ export default function FieldRenderer({ field, value, onChange, errors }: FieldR
  }}
  required={field.wajib}
  />
+ {isDateFieldRestrictedToSubmissionMonth(field) && bounds.maxDateLabel && (
+   <p className="text-xs text-amber-700">
+     Batas pilihan: sampai akhir bulan pengajuan (maks. {bounds.maxDateLabel}).
+   </p>
+ )}
+ </div>
  );
  }
 

@@ -8,6 +8,7 @@ use App\Models\Ticket;
 use App\Models\TicketEditHistory;
 use App\Models\TicketLog;
 use App\Notifications\TicketFormEditedNotification;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -62,18 +63,8 @@ class TicketFormEditor
             }
 
             // Field bersyarat: hanya divalidasi saat pemicunya cocok (sama seperti wizard pengajuan).
-            if ($field->parent_field_id) {
-                $parentKey = (string) $field->parent_field_id;
-                $parentValue = $new[$parentKey] ?? $old[$parentKey] ?? null;
-                $normalize = fn ($v) => rtrim(strtolower(trim((string) $v)), ': ');
-                $trigger = $normalize($field->trigger_value);
-                $matched = is_array($parentValue)
-                    ? collect($parentValue)->contains(fn ($v) => $normalize($v) === $trigger)
-                    : $normalize($parentValue) === $trigger;
-
-                if (! $matched) {
-                    continue;
-                }
+            if (! FormFieldDateValidator::isFieldVisible($field, $new)) {
+                continue;
             }
 
             $incoming = array_key_exists($key, $formData) ? $formData[$key] : ($old[$key] ?? null);
@@ -89,6 +80,20 @@ class TicketFormEditor
 
             if (self::normalize($incoming) === self::normalize($old[$key] ?? null)) {
                 continue;
+            }
+
+            if ($field->tipe_field === 'tanggal' && $incoming !== null && $incoming !== '') {
+                $referenceDate = $ticket->created_at ? Carbon::parse($ticket->created_at) : now();
+                $dateCheck = FormFieldDateValidator::validateAndNormalizeValue($field, $incoming, $referenceDate, isEdit: true);
+                if ($dateCheck['error'] !== null) {
+                    throw ValidationException::withMessages([
+                        'form_data.'.$key => $dateCheck['error'],
+                    ]);
+                }
+
+                if ($dateCheck['normalized'] !== null) {
+                    $incoming = $dateCheck['normalized'];
+                }
             }
 
             $new[$key] = $incoming;

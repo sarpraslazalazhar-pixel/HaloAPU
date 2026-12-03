@@ -12,6 +12,8 @@ interface AssetData {
   waktu_mulai: string | null;
   waktu_selesai: string | null;
   booking_id: number | null;
+  ticket_id?: number | null;
+  can_finish_early?: boolean;
   ticket_url?: string | null;
 }
 
@@ -42,7 +44,7 @@ export default function AdminMonitor({ assets, calendarData, alatPinjam = [], ke
  <AdminLayout title="Live Monitor">
  <Head title="Live Monitor" />
  <div className="container mx-auto py-6">
- <MonitorGrid assets={assets} calendarData={calendarData || []} lastUpdated={lastUpdated} />
+ <MonitorGrid assets={assets} calendarData={calendarData || []} lastUpdated={lastUpdated} finishRouteName="admin.tiket.selesaikan-booking" />
  <MonitorAlat items={alatPinjam} ketersediaan={ketersediaanAlat} canQuickAction={true} />
  </div>
  </AdminLayout>

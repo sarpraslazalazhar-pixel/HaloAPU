@@ -7,7 +7,7 @@ import SlaBadge from '@/Components/SlaBadge';
 import { Pagination } from '@/Components/Pagination';
 import { Button } from '@/Components/ui/button';
 import { DateRangePicker } from '@/Components/ui/date-range-picker';
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, Eye, Filter, Inbox, PackageCheck, Paperclip, Play, Plus, Search, Send, UserCheck, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Building2, Car, CheckCircle2, ChevronDown, Eye, Filter, Inbox, PackageCheck, Paperclip, Play, Plus, Search, Send, UserCheck, X, XCircle } from 'lucide-react';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
 import {
   HandoverEquipmentModal,
@@ -17,7 +17,7 @@ import {
   type EquipmentLoanModalTarget,
 } from '@/Components/EquipmentLoanModals';
 import { formatDateId, formatTicketId } from '@/lib/utils';
-import type { EquipmentLoanSummary, TicketAdminActor } from '@/types';
+import type { BookingSummary, EquipmentLoanSummary, TicketAdminActor } from '@/types';
 
 const STATUS_LIST = [
   { value: 'open', label: 'Baru' },
@@ -40,8 +40,11 @@ interface Ticket {
  status: string;
  created_at: string;
  assignment_queued_at?: string | null;
- booking?: { id?: number; status: string } | null;
+ booking?: { id?: number; status: string; nama_aset?: string; tipe?: string } | null;
  can_cancel?: boolean;
+ can_finish_booking_early?: boolean;
+ is_equipment_loan?: boolean;
+ booking_summary?: BookingSummary | null;
  csat?: { id?: number; rating: number; komentar?: string | null } | null;
  diserahkan_at?: string | null;
  penerima_alat_user_id?: number | null;
@@ -124,7 +127,23 @@ interface OperatorOption {
  username?: string;
 }
 
-export default function TicketIndex({ tickets, filters, units, divisiList, orgUnitList, operators = [], currentTab = 'masuk', canViewEquipmentLoans = false, isEquipmentLoanManager = false, myPendingReturnCount = 0, loanStage = 'aktif', loanStageCounts = {}, tabCounts, operatorLoads = [], canBulkCreate = false, assignedToMeCount = 0 }: { tickets: any; filters: any; units: any; divisiList: any; orgUnitList: any; operators?: OperatorOption[]; currentTab?: string; canViewEquipmentLoans?: boolean; isEquipmentLoanManager?: boolean; myPendingReturnCount?: number; loanStage?: string | null; loanStageCounts?: Record<string, number>; tabCounts: any; operatorLoads?: OperatorLoad[]; canBulkCreate?: boolean; assignedToMeCount?: number }) {
+function resolveBookingBadgeStyle(statusLabel?: string): string {
+ switch (statusLabel) {
+ case 'Sedang Dipakai':
+  return 'bg-amber-100 text-amber-800 border-amber-200';
+ case 'Dipesan':
+  return 'bg-sky-100 text-sky-800 border-sky-200';
+ case 'Selesai Digunakan':
+  return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+ case 'Ditolak':
+ case 'Dibatalkan':
+  return 'bg-rose-100 text-rose-800 border-rose-200';
+ default:
+  return 'bg-slate-100 text-slate-700 border-slate-200';
+ }
+}
+
+export default function TicketIndex({ tickets, filters, units, divisiList, orgUnitList, operators = [], currentTab = 'masuk', canViewEquipmentLoans = false, isEquipmentLoanManager = false, isPersonalFacilityTab = false, myPendingReturnCount = 0, loanStage = 'aktif', loanStageCounts = {}, tabCounts, operatorLoads = [], canBulkCreate = false, assignedToMeCount = 0 }: { tickets: any; filters: any; units: any; divisiList: any; orgUnitList: any; operators?: OperatorOption[]; currentTab?: string; canViewEquipmentLoans?: boolean; isEquipmentLoanManager?: boolean; isPersonalFacilityTab?: boolean; myPendingReturnCount?: number; loanStage?: string | null; loanStageCounts?: Record<string, number>; tabCounts: any; operatorLoads?: OperatorLoad[]; canBulkCreate?: boolean; assignedToMeCount?: number }) {
  const { auth } = usePage<{ auth?: { admin?: { id?: number } } }>().props;
  const currentAdminId = auth?.admin?.id ?? null;
 
@@ -165,6 +184,7 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  const [swapTarget, setSwapTarget] = useState<{ ticket: OperatorLoadTicket; hasActive: boolean } | null>(null);
  const [swapping, setSwapping] = useState(false);
  const [cancelTargetTicket, setCancelTargetTicket] = useState<Ticket | null>(null);
+ const [finishBookingTarget, setFinishBookingTarget] = useState<Ticket | null>(null);
  const [handoverModalTicket, setHandoverModalTicket] = useState<EquipmentLoanModalTarget | null>(null);
  const [returnModalTicket, setReturnModalTicket] = useState<EquipmentLoanModalTarget | null>(null);
  const [reportReturnModalTicket, setReportReturnModalTicket] = useState<EquipmentLoanModalTarget | null>(null);
@@ -387,12 +407,22 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  {
  key: 'aksi',
  header: 'Aksi',
- className: currentTab === 'saya_ajukan' ? 'w-[190px]' : 'w-[100px]',
+ className: currentTab === 'saya_ajukan' ? 'w-[240px]' : 'w-[180px]',
  render: (t: Ticket) => (
- <div className="flex items-center gap-1.5">
+ <div className="flex flex-wrap items-center gap-1.5">
  <Button variant="outline" size="sm" onClick={() => router.get(route('admin.tiket.show', t.id))}>
  <Eye className="w-4 h-4 mr-1" /> Detail
  </Button>
+ {t.can_finish_booking_early && (
+ <Button
+ type="button"
+ size="sm"
+ className="bg-emerald-600 hover:bg-emerald-700 text-white"
+ onClick={() => setFinishBookingTarget(t)}
+ >
+ <CheckCircle2 className="w-4 h-4 mr-1" /> Selesai Ruangan
+ </Button>
+ )}
  {currentTab === 'saya_ajukan' && t.can_cancel && (
  <Button
  type="button"
@@ -413,12 +443,35 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
   {
    key: 'id',
    header: 'ID Tiket',
-   render: (t: Ticket) => (
-    <div className="space-y-1">
-     <div className="font-mono text-xs font-semibold text-slate-800">#TKT-{formatTicketId(t.id)}</div>
-     <StatusBadge status={t.status} />
-    </div>
-   ),
+   render: (t: Ticket) => {
+    const isLoanRow = t.is_equipment_loan !== false;
+    const isRoom = !isLoanRow && Boolean(t.booking_summary?.is_room);
+    const isVehicle = !isLoanRow && Boolean(t.booking_summary && !t.booking_summary.is_room);
+
+    return (
+     <div className="space-y-1">
+      <div className="font-mono text-xs font-semibold text-slate-800">#TKT-{formatTicketId(t.id)}</div>
+      <div className="flex flex-wrap items-center gap-1">
+       <StatusBadge status={t.status} />
+       {isPersonalFacilityTab && isLoanRow && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 border border-indigo-200">
+         <PackageCheck className="w-3 h-3" /> Pinjam Alat
+        </span>
+       )}
+       {isRoom && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 border border-emerald-200">
+         <Building2 className="w-3 h-3" /> Ruangan
+        </span>
+       )}
+       {isVehicle && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 border border-sky-200">
+         <Car className="w-3 h-3" /> Kendaraan
+        </span>
+       )}
+      </div>
+     </div>
+    );
+   },
   },
   {
    key: 'peminjam',
@@ -447,32 +500,69 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
   },
   {
    key: 'alat_jadwal',
-   header: 'Alat & Jadwal Pakai',
-   render: (t: Ticket) => (
-    <div className="space-y-1 max-w-xs">
-     <p className="font-medium text-slate-800 text-xs sm:text-sm">
-      {t.loan_summary?.alat_text || t.sub_unit?.nama_layanan || '-'}
-     </p>
-     <p className="text-xs text-slate-500">
-      Jadwal: {t.loan_summary?.rentang_waktu || '-'}
-     </p>
-     {t.loan_summary?.is_overdue_schedule && (
-      <span className="inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 border border-rose-200">
-       Jadwal pakai sudah lewat
-      </span>
-     )}
-     {!t.loan_summary?.is_overdue_schedule && t.loan_summary?.is_due_today && (
-      <span className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200">
-       Jadwal aktif hari ini
-      </span>
-     )}
-    </div>
-   ),
+   header: isPersonalFacilityTab ? 'Alat / Fasilitas & Jadwal' : 'Alat & Jadwal Pakai',
+   render: (t: Ticket) => {
+    const isLoanRow = t.is_equipment_loan !== false;
+
+    if (!isLoanRow && t.booking_summary) {
+     return (
+      <div className="space-y-1 max-w-xs">
+       <p className="font-medium text-slate-800 text-xs sm:text-sm">
+        {t.booking_summary.nama_aset || t.sub_unit?.nama_layanan || '-'}
+       </p>
+       {t.sub_unit?.nama_layanan && (
+        <p className="text-xs text-slate-500">{t.sub_unit.nama_layanan}</p>
+       )}
+       <p className="text-xs text-slate-600">
+        Jadwal: {t.booking_summary.waktu || '-'}
+       </p>
+      </div>
+     );
+    }
+
+    return (
+     <div className="space-y-1 max-w-xs">
+      <p className="font-medium text-slate-800 text-xs sm:text-sm">
+       {t.loan_summary?.alat_text || t.sub_unit?.nama_layanan || '-'}
+      </p>
+      <p className="text-xs text-slate-500">
+       Jadwal: {t.loan_summary?.rentang_waktu || '-'}
+      </p>
+      {t.loan_summary?.is_overdue_schedule && (
+       <span className="inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 border border-rose-200">
+        Jadwal pakai sudah lewat
+       </span>
+      )}
+      {!t.loan_summary?.is_overdue_schedule && t.loan_summary?.is_due_today && (
+       <span className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200">
+        Jadwal aktif hari ini
+       </span>
+      )}
+     </div>
+    );
+   },
   },
   {
    key: 'status_serah_kembali',
-   header: 'Status & Keterangan Serah/Kembali',
+   header: isPersonalFacilityTab ? 'Status & Keterangan' : 'Status & Keterangan Serah/Kembali',
    render: (t: Ticket) => {
+    const isLoanRow = t.is_equipment_loan !== false;
+
+    if (!isLoanRow && t.booking_summary) {
+     return (
+      <div className="space-y-1.5 text-xs">
+       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${resolveBookingBadgeStyle(t.booking_summary.status_label)}`}>
+        {t.booking_summary.status_label}
+       </span>
+       {t.booking_summary.is_active_now && t.booking_summary.is_room && (
+        <div className="text-amber-700 font-medium">
+         Sedang berlangsung — bisa diselesaikan lebih awal
+        </div>
+       )}
+      </div>
+     );
+    }
+
     const statusPinjam = t.loan_summary?.status_peminjaman || 'Menunggu Persetujuan';
 
     const badgeStyle =
@@ -611,6 +701,16 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
        <PackageCheck className="w-3.5 h-3.5 mr-1" /> Lapor Kembalikan Alat
       </Button>
      )}
+     {t.can_finish_booking_early && (
+      <Button
+       type="button"
+       size="sm"
+       className="bg-emerald-600 hover:bg-emerald-700 text-white"
+       onClick={() => setFinishBookingTarget(t)}
+      >
+       <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Selesai Ruangan
+      </Button>
+     )}
      <Button variant="outline" size="sm" onClick={() => router.get(route('admin.tiket.show', t.id))}>
       <Eye className="w-4 h-4 mr-1" /> Detail
      </Button>
@@ -621,7 +721,13 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
 
  const columns = currentTab === 'peminjaman_alat' ? loanColumns : defaultColumns;
 
- const visibleTabs = canViewEquipmentLoans ? TABS : TABS.filter((t) => t.key !== 'peminjaman_alat');
+ const tabsWithLabels = TABS.map((t) =>
+  t.key === 'peminjaman_alat'
+   ? { ...t, label: isPersonalFacilityTab ? 'Pinjam & Fasilitas' : 'Peminjaman Alat' }
+   : t
+ );
+
+ const visibleTabs = canViewEquipmentLoans ? tabsWithLabels : tabsWithLabels.filter((t) => t.key !== 'peminjaman_alat');
 
  return (
  <AdminLayout title="Daftar Tiket">
@@ -825,13 +931,21 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
    {!isEquipmentLoanManager && (
     <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2 text-xs text-sky-900">
      <PackageCheck className="w-4 h-4 shrink-0 text-sky-600" />
-     <span>Menampilkan daftar alat yang Anda pinjam.</span>
+     <span>
+      {isPersonalFacilityTab
+       ? 'Menampilkan daftar alat yang Anda pinjam serta peminjaman ruangan/kendaraan (Live Monitor) yang Anda ajukan.'
+       : 'Menampilkan daftar alat yang Anda pinjam.'}
+     </span>
     </div>
    )}
    <div className="flex flex-wrap items-center gap-2">
     {LOAN_STAGES.map(({ key, label }) => {
      const active = activeLoanStage === key;
      const count = loanStageCounts?.[key] ?? 0;
+
+     const resolvedLabel = isPersonalFacilityTab
+      ? (key === 'aktif' ? 'Aktif / Berjalan' : key === 'dikembalikan' ? 'Selesai / Kembali' : label)
+      : label;
 
      return (
       <button
@@ -844,7 +958,7 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
        }`}
       >
-       <span>{label}</span>
+       <span>{resolvedLabel}</span>
        <span
         className={`rounded-full px-1.5 py-0.5 text-[11px] ${
          active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
@@ -939,6 +1053,7 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
   if (currentTab === 'peminjaman_alat' && t.needs_my_return) {
    return 'bg-amber-50/80 hover:bg-amber-100/70 [&_td:first-child]:shadow-[inset_3px_0_0_0_#d97706]';
   }
+
   if (isAssignedToMe(t)) {
    return 'bg-indigo-50/70 hover:bg-indigo-100/60 [&_td:first-child]:shadow-[inset_3px_0_0_0_#4f46e5]';
   }
@@ -969,6 +1084,31 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  router.patch(route('admin.tiket.cancel', cancelTargetTicket.id), {}, {
  preserveScroll: true,
  onSuccess: () => setCancelTargetTicket(null),
+ });
+ }}
+ />
+
+ <ConfirmDialog
+ open={finishBookingTarget !== null}
+ variant="default"
+ onOpenChange={(open) => {
+ if (!open) setFinishBookingTarget(null);
+ }}
+ title="Selesaikan Pemakaian Ruangan?"
+ message={
+ finishBookingTarget
+ ? `Ruangan ${finishBookingTarget.booking?.nama_aset || finishBookingTarget.booking_summary?.nama_aset || ''} pada tiket #TKT-${formatTicketId(finishBookingTarget.id)} akan ditandai selesai sekarang dan langsung kembali Tersedia di Live Monitor.`
+ : ''
+ }
+ confirmText="Ya, Selesaikan Ruangan"
+ cancelText="Batal"
+ onConfirm={() => {
+ if (!finishBookingTarget) return;
+
+ router.post(route('admin.tiket.selesaikan-booking', finishBookingTarget.id), {}, {
+ preserveScroll: true,
+ onSuccess: () => setFinishBookingTarget(null),
+ onFinish: () => setFinishBookingTarget(null),
  });
  }}
  />

@@ -32,6 +32,15 @@ class BookingService
             || in_array(strtolower((string) $ticket->status), self::APPROVED_TICKET_STATUSES, true);
     }
 
+    public static function canActorFinish(Ticket $ticket, User|Admin $actor): bool
+    {
+        if ($actor instanceof User) {
+            return $ticket->isOwnedByUser($actor);
+        }
+
+        return $ticket->isAccessibleBy($actor);
+    }
+
     public static function canFinishEarly(Ticket $ticket, User|Admin $actor, ?Carbon $now = null): bool
     {
         $now ??= Carbon::now();
@@ -42,11 +51,7 @@ class BookingService
             return false;
         }
 
-        $isOwner = $actor instanceof User
-            ? $ticket->isOwnedByUser($actor)
-            : $ticket->isSubmittedBy($actor);
-
-        if (! $isOwner) {
+        if (! self::canActorFinish($ticket, $actor)) {
             return false;
         }
 

@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Admin;
 use App\Models\RoomVehicleBooking;
 use App\Models\Ticket;
+use App\Models\User;
+use App\Services\BookingService;
 use App\Services\EquipmentLoanService;
 use Carbon\Carbon;
 use Inertia\Inertia;
@@ -19,7 +21,7 @@ class MonitorController extends Controller
      * - Dipesan: ada booking disetujui yang belum mulai tapi hari ini
      * - Sedang Dipakai: ada booking yang sedang berlangsung (tanggal_mulai <= now <= tanggal_selesai)
      */
-    protected function getAssetData(\Closure $ticketUrl, ?string $tipe = null)
+    protected function getAssetData(\Closure $ticketUrl, ?string $tipe = null, User|Admin|null $viewer = null)
     {
         $now = Carbon::now();
         $oneHourAgo = $now->copy()->subHour();
@@ -31,7 +33,7 @@ class MonitorController extends Controller
             })
             ->where('tanggal_selesai', '>=', $oneHourAgo)
             ->with([
-                'ticket:id,user_id,created_by_admin_id,status',
+                'ticket:id,user_id,created_by_admin_id,assigned_admin_id,unit_id,sub_unit_id,status',
                 'ticket.user:id,username,name',
                 'ticket.createdByAdmin:id,username,name',
             ]);
@@ -103,7 +105,7 @@ class MonitorController extends Controller
         };
 
         // Map status per aset
-        return $allAssets->map(function ($asset) use ($bookings, $now, $oneHourAgo, $formatWaktu, $ticketUrl) {
+        return $allAssets->map(function ($asset) use ($bookings, $now, $oneHourAgo, $formatWaktu, $ticketUrl, $viewer) {
             $assetBookings = $bookings->where('nama_aset', $asset->nama_aset);
 
             // 1. Cek apakah sedang aktif berlangsung saat ini (mulai <= now < selesai)
@@ -117,6 +119,11 @@ class MonitorController extends Controller
                 $isApproved = in_array($activeBooking->status, ['on_proses', 'disetujui', 'solve'])
                     || in_array($activeBooking->ticket?->status, ['on_proses', 'solve']);
                 $statusLabel = $isApproved ? 'Sedang Dipakai' : 'Menunggu Persetujuan';
+
+                if ($activeBooking->ticket) {
+                    $activeBooking->ticket->setRelation('booking', $activeBooking);
+                }
+
                 return [
                     'nama_aset' => $asset->nama_aset,
                     'tipe' => $asset->tipe,
@@ -124,6 +131,10 @@ class MonitorController extends Controller
                     'user' => $userStr,
                     'waktu' => $formatWaktu($activeBooking->tanggal_mulai, $activeBooking->tanggal_selesai),
                     'booking_id' => $activeBooking->id,
+                    'ticket_id' => $activeBooking->ticket_id,
+                    'can_finish_early' => $viewer !== null
+                        && $activeBooking->ticket !== null
+                        && BookingService::canFinishEarly($activeBooking->ticket, $viewer, $now),
                     'ticket_url' => $ticketUrl($activeBooking->ticket),
                 ];
             }
@@ -248,7 +259,7 @@ class MonitorController extends Controller
         $alat = $this->getAlatData($ticketUrl, null);
 
         return Inertia::render('User/Monitor/Index', [
-            'assets' => $this->getAssetData($ticketUrl),
+            'assets' => $this->getAssetData($ticketUrl, null, auth('web')->user()),
             'calendarData' => $this->getCalendarData($ticketUrl),
             'alatPinjam' => $alat['peminjaman'],
             'ketersediaanAlat' => $alat['ketersediaan'],
@@ -262,7 +273,7 @@ class MonitorController extends Controller
         $alat = $this->getAlatData($ticketUrl, auth('admin')->user());
 
         return Inertia::render('Admin/Monitor/Index', [
-            'assets' => $this->getAssetData($ticketUrl),
+            'assets' => $this->getAssetData($ticketUrl, null, auth('admin')->user()),
             'calendarData' => $this->getCalendarData($ticketUrl),
             'alatPinjam' => $alat['peminjaman'],
             'ketersediaanAlat' => $alat['ketersediaan'],

@@ -46,10 +46,11 @@ class TicketController extends Controller
     {
         TicketWorkQueue::syncOpenWorkHoursThrottled();
 
-        $query = Ticket::with(['user.divisi', 'createdByAdmin', 'unit', 'subUnit', 'slaTracking', 'assignedAdmin', 'booking:id,ticket_id,status,tanggal_mulai,tanggal_selesai', 'csat:id,ticket_id,rating,komentar']);
+        $query = Ticket::with(['user.divisi', 'createdByAdmin', 'unit', 'subUnit', 'slaTracking', 'assignedAdmin', 'booking:id,ticket_id,tipe,nama_aset,status,tanggal_mulai,tanggal_selesai', 'csat:id,ticket_id,rating,komentar']);
 
         $admin = auth('admin')->user();
         $isEquipmentLoanManager = EquipmentLoanService::isLoanManager($admin);
+        $isPersonalFacilityTab = EquipmentLoanService::usesPersonalFacilityTab($admin);
         $canViewEquipmentLoans = EquipmentLoanService::canViewLoanTab($admin);
         $requestedTab = $request->input('tab');
         $tab = in_array($requestedTab, ['masuk', 'saya_ajukan', 'peminjaman_alat'], true)
@@ -65,8 +66,8 @@ class TicketController extends Controller
         $loanStageCounts = [];
 
         if ($tab === 'peminjaman_alat') {
-            $loanBaseQuery = EquipmentLoanService::scopeVisibleLoanTicketsForAdmin(Ticket::query(), $admin)
-                ->whereNotIn('status', ['reject', 'dibatalkan']);
+            $loanBaseQuery = EquipmentLoanService::scopeVisibleFacilityTabTicketsForAdmin(Ticket::query(), $admin)
+                ->whereNotIn('tickets.status', ['reject', 'dibatalkan']);
 
             if ($request->filled('unit_id')) {
                 $loanBaseQuery->where('unit_id', $request->unit_id);
@@ -92,7 +93,8 @@ class TicketController extends Controller
                     $q->where('tickets.id', 'like', "%{$search}%")
                         ->orWhereHas('user', fn ($u) => $u->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
                         ->orWhereHas('createdByAdmin', fn ($a) => $a->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
-                        ->orWhereHas('subUnit', fn ($s) => $s->where('nama_layanan', 'like', "%{$search}%"));
+                        ->orWhereHas('subUnit', fn ($s) => $s->where('nama_layanan', 'like', "%{$search}%"))
+                        ->orWhereHas('booking', fn ($b) => $b->where('nama_aset', 'like', "%{$search}%"));
                 });
             }
 
@@ -108,23 +110,24 @@ class TicketController extends Controller
                 $loanBaseQuery->where('tickets.assigned_admin_id', (int) $assignment);
             }
 
-            $finishedFilter = fn ($q) => $q->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES);
-
-            $loanStageCounts = [
-                'aktif' => $finishedFilter(clone $loanBaseQuery)->whereNull('dikembalikan_at')->count(),
-                'menunggu_konfirmasi' => $finishedFilter(clone $loanBaseQuery)->whereNotNull('pengembalian_diajukan_at')->whereNull('dikembalikan_at')->count(),
-                'menunggu_diserahkan' => $finishedFilter(clone $loanBaseQuery)->whereNull('diserahkan_at')->whereNull('dikembalikan_at')->count(),
-                'sedang_dipinjam' => $finishedFilter(clone $loanBaseQuery)->whereNotNull('diserahkan_at')->whereNull('dikembalikan_at')->count(),
-                'dikembalikan' => (clone $loanBaseQuery)->whereNotNull('dikembalikan_at')->count(),
-                'semua' => (clone $loanBaseQuery)->count(),
-            ];
+            $now = Carbon::now();
+            $loanStageCounts = EquipmentLoanService::computeFacilityTabStageCounts(
+                $loanBaseQuery,
+                $isPersonalFacilityTab,
+                $now,
+            );
 
             $requestedStage = $request->input('loan_stage');
             $loanStage = in_array($requestedStage, ['aktif', 'menunggu_konfirmasi', 'menunggu_diserahkan', 'sedang_dipinjam', 'dikembalikan', 'semua'], true)
                 ? $requestedStage
                 : 'aktif';
 
-            $loanQuery = (clone $loanBaseQuery)->with([
+            $loanQuery = EquipmentLoanService::applyFacilityTabStageFilter(
+                clone $loanBaseQuery,
+                $loanStage,
+                $isPersonalFacilityTab,
+                $now,
+            )->with([
                 'user.divisi',
                 'createdByAdmin',
                 'unit',
@@ -135,78 +138,51 @@ class TicketController extends Controller
                 'penerimaAlatUser:id,name,username',
                 'diterimaKembaliOlehAdmin:id,name,username',
                 'logs' => fn ($q) => $q->whereIn('aksi', ['alat_diserahkan', 'pengajuan_kembali_alat', 'alat_dikembalikan'])->with('attachments'),
-                'booking:id,ticket_id,status,tanggal_mulai,tanggal_selesai',
+                'booking:id,ticket_id,tipe,nama_aset,status,tanggal_mulai,tanggal_selesai',
                 'csat:id,ticket_id,rating,komentar',
             ]);
 
-            if ($loanStage === 'aktif') {
-                $finishedFilter($loanQuery)->whereNull('dikembalikan_at');
-            } elseif ($loanStage === 'menunggu_konfirmasi') {
-                $finishedFilter($loanQuery)->whereNotNull('pengembalian_diajukan_at')->whereNull('dikembalikan_at');
-            } elseif ($loanStage === 'menunggu_diserahkan') {
-                $finishedFilter($loanQuery)->whereNull('diserahkan_at')->whereNull('dikembalikan_at');
-            } elseif ($loanStage === 'sedang_dipinjam') {
-                $finishedFilter($loanQuery)->whereNotNull('diserahkan_at')->whereNull('dikembalikan_at');
-            } elseif ($loanStage === 'dikembalikan') {
-                $loanQuery->whereNotNull('dikembalikan_at');
-            }
-
-            $now = Carbon::now();
             $loanItems = $loanQuery->get()->map(function (Ticket $t) use ($now, $admin): Ticket {
-                $summary = EquipmentLoanService::extractLoanSummary($t, $now);
-                $loanAttachments = EquipmentLoanService::extractLoanAttachments($t);
-                $isFinished = EquipmentLoanService::isFinishedStatus($t->status);
-                $canManageLoan = EquipmentLoanService::canManageLoanTicket($t, $admin);
+                $isLoan = EquipmentLoanService::isLoanTicket($t);
+                $t->setAttribute('is_equipment_loan', $isLoan);
 
-                $t->setAttribute('loan_summary', $summary);
-                $t->setAttribute('lampiran_serah_count', count($loanAttachments['serah']));
-                $t->setAttribute('lampiran_pengajuan_kembali_count', count($loanAttachments['pengajuan_kembali']));
-                $t->setAttribute('lampiran_kembali_count', count($loanAttachments['kembali']));
-                $t->setAttribute('can_serahkan', $canManageLoan && $isFinished && $t->diserahkan_at === null && $t->dikembalikan_at === null);
-                $t->setAttribute('can_kembalikan', $canManageLoan && $isFinished && $t->dikembalikan_at === null);
-                $t->setAttribute('can_lapor_kembali', EquipmentLoanService::canReportReturn($t, $admin));
-                $t->setAttribute('is_my_loan', EquipmentLoanService::isBorrowedByAdmin($t, $admin));
-                $t->setAttribute('needs_my_return', EquipmentLoanService::needsPersonalReturn($t, $admin));
+                if ($isLoan) {
+                    $summary = EquipmentLoanService::extractLoanSummary($t, $now);
+                    $loanAttachments = EquipmentLoanService::extractLoanAttachments($t);
+                    $isFinished = EquipmentLoanService::isFinishedStatus($t->status);
+                    $canManageLoan = EquipmentLoanService::canManageLoanTicket($t, $admin);
+
+                    $t->setAttribute('loan_summary', $summary);
+                    $t->setAttribute('lampiran_serah_count', count($loanAttachments['serah']));
+                    $t->setAttribute('lampiran_pengajuan_kembali_count', count($loanAttachments['pengajuan_kembali']));
+                    $t->setAttribute('lampiran_kembali_count', count($loanAttachments['kembali']));
+                    $t->setAttribute('can_serahkan', $canManageLoan && $isFinished && $t->diserahkan_at === null && $t->dikembalikan_at === null);
+                    $t->setAttribute('can_kembalikan', $canManageLoan && $isFinished && $t->dikembalikan_at === null);
+                    $t->setAttribute('can_lapor_kembali', EquipmentLoanService::canReportReturn($t, $admin));
+                    $t->setAttribute('is_my_loan', EquipmentLoanService::isBorrowedByAdmin($t, $admin));
+                    $t->setAttribute('needs_my_return', EquipmentLoanService::needsPersonalReturn($t, $admin));
+                } else {
+                    $t->setAttribute('loan_summary', null);
+                    $t->setAttribute('can_serahkan', false);
+                    $t->setAttribute('can_kembalikan', false);
+                    $t->setAttribute('can_lapor_kembali', false);
+                    $t->setAttribute('is_my_loan', false);
+                    $t->setAttribute('needs_my_return', false);
+                }
+
+                $t->setAttribute('booking_summary', BookingService::extractBookingSummary($t, $admin, $now));
+                $t->setAttribute('can_finish_booking_early', BookingService::canFinishEarly($t, $admin, $now));
                 $t->unsetRelation('logs');
 
                 return $t;
             });
 
-            if (in_array($loanStage, ['aktif', 'menunggu_konfirmasi', 'menunggu_diserahkan', 'sedang_dipinjam'], true)) {
-                $sortedLoanItems = $loanItems->sort(function (Ticket $a, Ticket $b): int {
-                    $aSummary = $a->getAttribute('loan_summary');
-                    $bSummary = $b->getAttribute('loan_summary');
-                    $urgencyRank = function (?array $summary): int {
-                        return match ($summary['status_peminjaman'] ?? '') {
-                            EquipmentLoanService::STATUS_MENUNGGU_KONFIRMASI_KEMBALI => 0,
-                            EquipmentLoanService::STATUS_BELUM_DIKEMBALIKAN => 1,
-                            default => 2,
-                        };
-                    };
-                    $aUrgency = $urgencyRank($aSummary);
-                    $bUrgency = $urgencyRank($bSummary);
-
-                    if ($aUrgency !== $bUrgency) {
-                        return $aUrgency <=> $bUrgency;
-                    }
-
-                    $aSort = (int) ($aSummary['sort_date'] ?? 0);
-                    $bSort = (int) ($bSummary['sort_date'] ?? 0);
-                    if ($aSort !== $bSort) {
-                        return $aSort <=> $bSort;
-                    }
-
-                    return $a->id <=> $b->id;
-                })->values();
-            } else {
-                $sortedLoanItems = $loanItems->sortByDesc(function (Ticket $t): array {
-                    return [
-                        ($t->dikembalikan_at ?? $t->created_at)?->timestamp ?? 0,
-                        $t->created_at?->timestamp ?? 0,
-                        $t->id,
-                    ];
-                })->values();
-            }
+            $sortedLoanItems = EquipmentLoanService::sortFacilityTabTickets(
+                $loanItems,
+                $loanStage,
+                $admin,
+                $now,
+            );
 
             $perPage = 10;
             $currentPage = LengthAwarePaginator::resolveCurrentPage();
@@ -273,11 +249,14 @@ class TicketController extends Controller
 
             $tickets = $query->latest()->paginate(10)->withQueryString();
 
-            if ($tab === 'saya_ajukan') {
-                $tickets->getCollection()->each(function (Ticket $t) use ($admin): void {
+            $now = Carbon::now();
+            $tickets->getCollection()->each(function (Ticket $t) use ($admin, $tab, $now): void {
+                if ($tab === 'saya_ajukan') {
                     $t->setAttribute('can_cancel', $t->canBeCancelledByAdmin($admin, isCreatorOverride: true));
-                });
-            }
+                }
+
+                $t->setAttribute('can_finish_booking_early', BookingService::canFinishEarly($t, $admin, $now));
+            });
         }
 
         $units = Unit::aktif()->select('id', 'nama_unit')->orderBy('nama_unit')->get();
@@ -410,10 +389,7 @@ class TicketController extends Controller
             ->values();
 
         $peminjamanAlatCount = $canViewEquipmentLoans
-            ? EquipmentLoanService::scopeVisibleLoanTicketsForAdmin(Ticket::query(), $admin)
-                ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
-                ->whereNull('dikembalikan_at')
-                ->count()
+            ? EquipmentLoanService::countActiveFacilityTabForAdmin($admin)
             : 0;
 
         $myPendingReturnCount = EquipmentLoanService::scopeBorrowedByAdmin(Ticket::query(), $admin)
@@ -432,6 +408,7 @@ class TicketController extends Controller
             'currentTab' => $tab,
             'canViewEquipmentLoans' => $canViewEquipmentLoans,
             'isEquipmentLoanManager' => $isEquipmentLoanManager,
+            'isPersonalFacilityTab' => $isPersonalFacilityTab,
             'myPendingReturnCount' => $myPendingReturnCount,
             'loanStage' => $loanStage,
             'loanStageCounts' => $loanStageCounts,
@@ -1204,7 +1181,7 @@ class TicketController extends Controller
     public function finishBookingEarly(Request $request, Ticket $ticket)
     {
         $admin = auth('admin')->user();
-        if (! $admin || ! $ticket->isSubmittedBy($admin)) {
+        if (! $admin || ! BookingService::canActorFinish($ticket, $admin)) {
             abort(403, 'Kamu tidak memiliki hak akses untuk menyelesaikan booking ruangan pada tiket ini.');
         }
 

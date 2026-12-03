@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin;
 use App\Models\RoomVehicleBooking;
 use App\Models\SubUnit;
 use App\Models\FormField;
+use App\Models\User;
+use App\Services\BookingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
@@ -17,6 +20,7 @@ class MonitorApiController extends Controller
      */
     public function assets(Request $request)
     {
+        $viewer = $request->user();
         $tipe = $request->query('tipe');
         $now = Carbon::now();
         $oneHourAgo = $now->copy()->subHour();
@@ -28,7 +32,11 @@ class MonitorApiController extends Controller
                 $tq->whereNotIn('status', ['reject', 'dibatalkan']);
             })
             ->where('tanggal_selesai', '>=', $oneHourAgo)
-            ->with(['ticket.user:id,username,name', 'ticket.createdByAdmin:id,username,name']);
+            ->with([
+                'ticket:id,user_id,created_by_admin_id,assigned_admin_id,unit_id,sub_unit_id,status',
+                'ticket.user:id,username,name',
+                'ticket.createdByAdmin:id,username,name',
+            ]);
 
         if ($tipe) {
             $query->where('tipe', $tipe);
@@ -100,7 +108,7 @@ class MonitorApiController extends Controller
         };
 
         // 6. Mapping final: tentukan status per aset
-        $result = $allAssets->map(function ($asset) use ($bookings, $now, $oneHourAgo, $oneHourLater, $formatWaktu) {
+        $result = $allAssets->map(function ($asset) use ($bookings, $now, $oneHourAgo, $oneHourLater, $formatWaktu, $viewer) {
             $assetBookings = $bookings->where('nama_aset', $asset->nama_aset);
 
             // 1. Cek apakah sedang aktif berlangsung saat ini (mulai <= now < selesai)
@@ -114,6 +122,11 @@ class MonitorApiController extends Controller
                 $isApproved = in_array($activeBooking->status, ['on_proses', 'disetujui', 'solve'])
                     || in_array($activeBooking->ticket?->status, ['on_proses', 'solve']);
                 $statusLabel = $isApproved ? 'Sedang Dipakai' : 'Menunggu Persetujuan';
+
+                if ($activeBooking->ticket) {
+                    $activeBooking->ticket->setRelation('booking', $activeBooking);
+                }
+
                 return [
                     'nama_aset' => $asset->nama_aset,
                     'tipe' => $asset->tipe,
@@ -121,6 +134,10 @@ class MonitorApiController extends Controller
                     'user' => $userStr,
                     'waktu' => $formatWaktu($activeBooking->tanggal_mulai, $activeBooking->tanggal_selesai),
                     'booking_id' => $activeBooking->id,
+                    'ticket_id' => $activeBooking->ticket_id,
+                    'can_finish_early' => ($viewer instanceof Admin || $viewer instanceof User)
+                        && $activeBooking->ticket !== null
+                        && BookingService::canFinishEarly($activeBooking->ticket, $viewer, $now),
                 ];
             }
 

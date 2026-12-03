@@ -610,4 +610,280 @@ class UserFacilityAndAdminLoanScopeTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_admin_with_access_can_finish_user_room_booking_early_while_unrelated_admin_cannot(): void
+    {
+        $now = Carbon::create(2026, 12, 2, 13, 30, 0);
+        Carbon::setTestNow($now);
+
+        $ticket1 = Ticket::create([
+            'user_id' => $this->borrower->id,
+            'unit_id' => $this->gaUnit->id,
+            'sub_unit_id' => $this->roomSubUnit->id,
+            'status' => 'on_proses',
+            'priority' => 'Sedang',
+            'source' => 'web',
+            'form_data' => [],
+        ]);
+        $booking1 = RoomVehicleBooking::create([
+            'ticket_id' => $ticket1->id,
+            'tipe' => 'Ruangan',
+            'nama_aset' => 'Ruang Rapat F',
+            'tanggal_mulai' => $now->copy()->subMinutes(15),
+            'tanggal_selesai' => $now->copy()->addHours(2),
+            'status' => 'disetujui',
+        ]);
+
+        // Unrelated IT Admin (not submitter, not assigned, outside GA unit) gets 403 & can_finish_early = false
+        $this->actingAs($this->itOperator, 'admin')
+            ->post(route('admin.tiket.selesaikan-booking', $ticket1))
+            ->assertForbidden();
+
+        Sanctum::actingAs($this->itOperator, ['*']);
+        $this->postJson("/api/tickets/{$ticket1->id}/finish-booking")
+            ->assertForbidden();
+
+        $itAssets = $this->getJson('/api/monitor/assets?tipe=Ruangan')
+            ->assertOk()
+            ->json('data');
+        $itRoomAsset = collect($itAssets)->firstWhere('nama_aset', 'Ruang Rapat F');
+        $this->assertNotNull($itRoomAsset);
+        $this->assertFalse($itRoomAsset['can_finish_early'] ?? true);
+
+        // GA Admin (not submitter, has access via GA unit) sees canFinishBookingEarly = true on Detail, Index & Monitor
+        $this->actingAs($this->gaOperator, 'admin')
+            ->get(route('admin.tiket.show', $ticket1))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canFinishBookingEarly', true)
+                ->where('bookingSummary.can_finish_early', true)
+            );
+
+        $this->actingAs($this->gaOperator, 'admin')
+            ->get(route('admin.tiket.index', ['tab' => 'masuk']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('tickets.data.0.id', $ticket1->id)
+                ->where('tickets.data.0.can_finish_booking_early', true)
+            );
+
+        Sanctum::actingAs($this->gaOperator, ['*']);
+        $gaAssets = $this->getJson('/api/monitor/assets?tipe=Ruangan')
+            ->assertOk()
+            ->json('data');
+        $gaRoomAsset = collect($gaAssets)->firstWhere('nama_aset', 'Ruang Rapat F');
+        $this->assertNotNull($gaRoomAsset);
+        $this->assertTrue($gaRoomAsset['can_finish_early'] ?? false);
+        $this->assertSame($ticket1->id, $gaRoomAsset['ticket_id'] ?? null);
+
+        // GA Admin finishes room booking via Web endpoint -> Live Monitor immediately becomes Tersedia
+        $this->actingAs($this->gaOperator, 'admin')
+            ->post(route('admin.tiket.selesaikan-booking', $ticket1), [
+                'catatan' => 'Acara sudah selesai lebih cepat',
+            ])
+            ->assertRedirect();
+
+        $booking1->refresh();
+        $this->assertSame('selesai', $booking1->status);
+
+        $afterAssets = $this->actingAs($this->gaOperator, 'admin')
+            ->getJson('/api/monitor/assets?tipe=Ruangan')
+            ->assertOk()
+            ->json('data');
+        $afterRoom = collect($afterAssets)->firstWhere('nama_aset', 'Ruang Rapat F');
+        $this->assertSame('Tersedia', $afterRoom['status'] ?? null);
+
+        // Second room booking: GA Admin can also finish via Mobile/API endpoint
+        $ticket2 = Ticket::create([
+            'user_id' => $this->borrower->id,
+            'unit_id' => $this->gaUnit->id,
+            'sub_unit_id' => $this->roomSubUnit->id,
+            'status' => 'solve',
+            'priority' => 'Sedang',
+            'source' => 'mobile',
+            'form_data' => [],
+        ]);
+        $booking2 = RoomVehicleBooking::create([
+            'ticket_id' => $ticket2->id,
+            'tipe' => 'Ruangan',
+            'nama_aset' => 'Ruang Rapat A',
+            'tanggal_mulai' => $now->copy()->subMinutes(20),
+            'tanggal_selesai' => $now->copy()->addHours(1),
+            'status' => 'disetujui',
+        ]);
+
+        Sanctum::actingAs($this->gaOperator, ['*']);
+        $this->postJson("/api/tickets/{$ticket2->id}/finish-booking", [
+            'catatan' => 'Ruangan siap digunakan kembali',
+        ])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.booking_status', 'selesai')
+            ->assertJsonPath('data.can_finish_booking_early', false);
+
+        $booking2->refresh();
+        $this->assertSame('selesai', $booking2->status);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_non_ga_unassigned_admin_gets_personal_facility_tab_with_submitted_room_bookings_while_assigned_admin_keeps_loan_tab(): void
+    {
+        $now = Carbon::create(2026, 12, 3, 10, 0, 0);
+        Carbon::setTestNow($now);
+
+        // Non-GA IT admin submits their own active room booking (Live Monitor) and equipment loan
+        $itSubmittedRoom = Ticket::create([
+            'user_id' => null,
+            'created_by_admin_id' => $this->itOperator->id,
+            'unit_id' => $this->gaUnit->id,
+            'sub_unit_id' => $this->roomSubUnit->id,
+            'assigned_admin_id' => $this->gaOperator->id,
+            'status' => 'on_proses',
+            'priority' => 'Sedang',
+            'source' => 'mobile',
+            'form_data' => [],
+        ]);
+        $itRoomBooking = RoomVehicleBooking::create([
+            'ticket_id' => $itSubmittedRoom->id,
+            'tipe' => 'Ruangan',
+            'nama_aset' => 'Ruang Rapat VIP',
+            'tanggal_mulai' => $now->copy()->subMinutes(15),
+            'tanggal_selesai' => $now->copy()->addHours(2),
+            'status' => 'on_proses',
+        ]);
+
+        $itSubmittedLoan = Ticket::create([
+            'user_id' => null,
+            'created_by_admin_id' => $this->itOperator->id,
+            'unit_id' => $this->gaUnit->id,
+            'sub_unit_id' => $this->loanSubUnit->id,
+            'assigned_admin_id' => $this->gaOperator->id,
+            'status' => 'solve',
+            'priority' => 'Sedang',
+            'source' => 'web',
+            'diserahkan_at' => $now->copy()->subMinutes(20),
+            'diserahkan_oleh_admin_id' => $this->gaOperator->id,
+            'penerima_alat' => $this->itOperator->name,
+            'form_data' => [
+                (string) $this->alatField->id => ['Infokus'],
+                (string) $this->tglMulaiField->id => $now->format('Y-m-d'),
+                (string) $this->tglSelesaiField->id => $now->copy()->addDay()->format('Y-m-d'),
+            ],
+        ]);
+
+        // Unrelated user room booking must NOT appear in IT admin's personal facility tab
+        $otherRoom = Ticket::create([
+            'user_id' => $this->borrower->id,
+            'unit_id' => $this->gaUnit->id,
+            'sub_unit_id' => $this->roomSubUnit->id,
+            'assigned_admin_id' => $this->gaOperator->id,
+            'status' => 'on_proses',
+            'priority' => 'Sedang',
+            'source' => 'web',
+            'form_data' => [],
+        ]);
+        RoomVehicleBooking::create([
+            'ticket_id' => $otherRoom->id,
+            'tipe' => 'Ruangan',
+            'nama_aset' => 'Ruang Lain',
+            'tanggal_mulai' => $now->copy()->subMinutes(10),
+            'tanggal_selesai' => $now->copy()->addHours(2),
+            'status' => 'on_proses',
+        ]);
+
+        // Web Admin: non-GA unassigned IT admin sees isPersonalFacilityTab = true and BOTH loan + submitted room booking
+        $this->actingAs($this->itOperator, 'admin')
+            ->get(route('admin.tiket.index', ['tab' => 'peminjaman_alat']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('isEquipmentLoanManager', false)
+                ->where('isPersonalFacilityTab', true)
+                ->where('tabCounts.peminjaman_alat', 2)
+                ->where('loanStageCounts.aktif', 2)
+                ->has('tickets.data', 2)
+                ->where('tickets.data.0.id', $itSubmittedRoom->id)
+                ->where('tickets.data.0.is_equipment_loan', false)
+                ->where('tickets.data.0.can_finish_booking_early', true)
+                ->where('tickets.data.0.booking_summary.nama_aset', 'Ruang Rapat VIP')
+                ->where('tickets.data.1.id', $itSubmittedLoan->id)
+                ->where('tickets.data.1.is_equipment_loan', true)
+            );
+
+        // Mobile API: non-GA unassigned IT admin gets is_personal_facility_tab = true, loan_tab_label = 'Pinjam & Fasilitas'
+        Sanctum::actingAs($this->itOperator, ['*']);
+        $this->getJson('/api/tickets?tab=peminjaman_alat&loan_stage=aktif')
+            ->assertOk()
+            ->assertJsonPath('meta.is_personal_facility_tab', true)
+            ->assertJsonPath('meta.loan_tab_label', 'Pinjam & Fasilitas')
+            ->assertJsonPath('meta.peminjaman_alat_count', 2)
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $itSubmittedRoom->formatted_id)
+            ->assertJsonPath('data.0.is_equipment_loan', false)
+            ->assertJsonPath('data.0.has_booking', true)
+            ->assertJsonPath('data.0.can_finish_booking_early', true)
+            ->assertJsonPath('data.1.id', $itSubmittedLoan->formatted_id)
+            ->assertJsonPath('data.1.is_equipment_loan', true);
+
+        // Finish the room booking early -> moves from 'aktif' to 'dikembalikan' (Selesai / Kembali)
+        $this->postJson("/api/tickets/{$itSubmittedRoom->id}/finish-booking")
+            ->assertOk();
+        $this->assertSame('selesai', $itRoomBooking->fresh()->status);
+
+        $this->getJson('/api/tickets?tab=peminjaman_alat&loan_stage=aktif')
+            ->assertOk()
+            ->assertJsonPath('meta.peminjaman_alat_count', 1)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $itSubmittedLoan->formatted_id);
+
+        $this->getJson('/api/tickets?tab=peminjaman_alat&loan_stage=dikembalikan')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $itSubmittedRoom->formatted_id);
+
+        // GA Admin still keeps isPersonalFacilityTab = false and sees equipment loans in peminjaman_alat tab
+        $this->actingAs($this->gaOperator, 'admin')
+            ->get(route('admin.tiket.index', ['tab' => 'peminjaman_alat']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('isEquipmentLoanManager', true)
+                ->where('isPersonalFacilityTab', false)
+                ->where('tabCounts.peminjaman_alat', 1)
+                ->has('tickets.data', 1)
+                ->where('tickets.data.0.id', $itSubmittedLoan->id)
+            );
+
+        // Non-GA Admin who IS assigned to a Live Monitor booking or Peminjaman Alat switches off personal mode
+        $otherAdmin = Admin::factory()->create(['username' => 'ops_assigned', 'name' => 'Assigned Non-GA']);
+        $otherAdmin->assignRole('Operator');
+        $otherAdmin->units()->attach($this->itUnit->id);
+
+        $assignedRoom = Ticket::create([
+            'user_id' => $this->borrower->id,
+            'unit_id' => $this->gaUnit->id,
+            'sub_unit_id' => $this->roomSubUnit->id,
+            'assigned_admin_id' => $otherAdmin->id,
+            'status' => 'on_proses',
+            'priority' => 'Sedang',
+            'source' => 'web',
+            'form_data' => [],
+        ]);
+        RoomVehicleBooking::create([
+            'ticket_id' => $assignedRoom->id,
+            'tipe' => 'Ruangan',
+            'nama_aset' => 'Ruang Ditugaskan',
+            'tanggal_mulai' => $now->copy()->subMinutes(10),
+            'tanggal_selesai' => $now->copy()->addHours(2),
+            'status' => 'on_proses',
+        ]);
+
+        Sanctum::actingAs($otherAdmin, ['*']);
+        $this->getJson('/api/tickets?tab=peminjaman_alat')
+            ->assertOk()
+            ->assertJsonPath('meta.is_personal_facility_tab', false)
+            ->assertJsonPath('meta.loan_tab_label', 'Peminjaman Alat')
+            ->assertJsonCount(0, 'data');
+
+        Carbon::setTestNow();
+    }
 }

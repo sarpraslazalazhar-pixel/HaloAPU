@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Link, usePoll } from '@inertiajs/react';
+import { Link, router, usePoll } from '@inertiajs/react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
-import { Car, DoorOpen, User, Clock, Grid3X3, CalendarDays, ExternalLink } from 'lucide-react';
+import { ConfirmDialog } from '@/Components/ConfirmDialog';
+import { Car, DoorOpen, User, Clock, Grid3X3, CalendarDays, ExternalLink, CheckCircle2 } from 'lucide-react';
 import MonitorCalendar from '@/Components/MonitorCalendar';
 
 interface AssetData {
@@ -15,6 +16,8 @@ interface AssetData {
   waktu_selesai?: string | null;
   waktu?: string | null;
   booking_id: number | null;
+  ticket_id?: number | null;
+  can_finish_early?: boolean;
   ticket_url?: string | null;
 }
 
@@ -36,6 +39,7 @@ interface MonitorGridProps {
   assets: AssetData[];
   calendarData: CalendarDay[];
   lastUpdated: string;
+  finishRouteName?: 'admin.tiket.selesaikan-booking' | 'tiket.selesaikan-booking';
 }
 
 const isVehicleAsset = (tipe?: string, name?: string) => {
@@ -67,8 +71,9 @@ const STATUS_BADGE_COLORS = {
   'Selesai Digunakan': 'bg-slate-600 text-white hover:bg-slate-700',
 } satisfies Record<string, string>;
 
-export default function MonitorGrid({ assets = [], calendarData = [], lastUpdated }: MonitorGridProps) {
+export default function MonitorGrid({ assets = [], calendarData = [], lastUpdated, finishRouteName }: MonitorGridProps) {
   const [view, setView] = useState<'grid' | 'calendar'>('grid');
+  const [finishTarget, setFinishTarget] = useState<AssetData | null>(null);
 
   usePoll(10000);
 
@@ -125,6 +130,7 @@ export default function MonitorGrid({ assets = [], calendarData = [], lastUpdate
 
   const renderAssetCard = (asset: AssetData) => {
     const cardKey = `${asset.tipe}-${asset.nama_aset}`;
+
     const card = (
       <Card
         key={cardKey}
@@ -159,6 +165,23 @@ export default function MonitorGrid({ assets = [], calendarData = [], lastUpdate
                 <div className="flex items-center gap-2 pt-1 font-medium text-blue-700">
                   <ExternalLink className="h-4 w-4" />
                   <span>Buka tiket</span>
+                </div>
+              )}
+              {asset.can_finish_early && asset.ticket_id && finishRouteName && (
+                <div className="pt-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1.5"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setFinishTarget(asset);
+                    }}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Selesaikan Ruangan</span>
+                  </Button>
                 </div>
               )}
             </div>
@@ -257,6 +280,37 @@ export default function MonitorGrid({ assets = [], calendarData = [], lastUpdate
         <div className="text-center py-12 border rounded-lg bg-slate-50 ">
           <p className="text-muted-foreground">Tidak ada data aset untuk ditampilkan.</p>
         </div>
+      )}
+
+      {finishRouteName && (
+        <ConfirmDialog
+          open={finishTarget !== null}
+          variant="default"
+          onOpenChange={(open) => {
+            if (!open) setFinishTarget(null);
+          }}
+          title="Selesaikan Pemakaian Ruangan?"
+          message={
+            finishTarget
+              ? `Ruangan ${finishTarget.nama_aset} akan ditandai selesai sekarang dan statusnya di Live Monitor langsung kembali Tersedia. Lanjutkan?`
+              : ''
+          }
+          confirmText="Ya, Selesaikan Ruangan"
+          cancelText="Batal"
+          onConfirm={() => {
+            if (!finishTarget?.ticket_id) return;
+
+            router.post(
+              route(finishRouteName, finishTarget.ticket_id),
+              {},
+              {
+                preserveScroll: true,
+                onSuccess: () => setFinishTarget(null),
+                onFinish: () => setFinishTarget(null),
+              },
+            );
+          }}
+        />
       )}
     </div>
   );

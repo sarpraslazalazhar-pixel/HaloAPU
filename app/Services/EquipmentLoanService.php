@@ -102,6 +102,265 @@ class EquipmentLoanService
         return true;
     }
 
+    /**
+     * Apakah admin ini mengelola/ditugaskan pada layanan peminjaman alat atau aset Live Monitor.
+     * Jika tidak, tab ke-3 bertindak sebagai tab pribadi "Pinjam & Fasilitas" yang ikut
+     * menampilkan tiket ruangan/kendaraan (Live Monitor) yang ia ajukan.
+     */
+    public static function isLoanOrMonitorManager(Admin $admin): bool
+    {
+        if (self::isLoanManager($admin)) {
+            return true;
+        }
+
+        $unitIds = $admin->units()->pluck('units.id')->filter()->map(fn ($id) => (int) $id)->all();
+        $subUnitIds = $admin->subUnits()->pluck('sub_units.id')->filter()->map(fn ($id) => (int) $id)->all();
+
+        if (! empty($unitIds) || ! empty($subUnitIds)) {
+            $hasMonitoredSubUnit = SubUnit::query()
+                ->where('is_monitored', true)
+                ->where(function (Builder $q) use ($unitIds, $subUnitIds): void {
+                    if (! empty($unitIds) && ! empty($subUnitIds)) {
+                        $q->whereIn('unit_id', $unitIds)->orWhereIn('id', $subUnitIds);
+                    } elseif (! empty($unitIds)) {
+                        $q->whereIn('unit_id', $unitIds);
+                    } else {
+                        $q->whereIn('id', $subUnitIds);
+                    }
+                })
+                ->exists();
+
+            if ($hasMonitoredSubUnit) {
+                return true;
+            }
+        }
+
+        return Ticket::query()
+            ->where('tickets.assigned_admin_id', $admin->id)
+            ->whereNotIn('tickets.status', ['reject', 'dibatalkan'])
+            ->where(function (Builder $q): void {
+                $q->whereHas('subUnit', function (Builder $sq): void {
+                    $sq->where('is_monitored', true)
+                        ->orWhere(fn (Builder $loanSq) => self::applyLoanSubUnitConstraint($loanSq));
+                })->orWhereHas('booking');
+            })
+            ->exists();
+    }
+
+    public static function usesPersonalFacilityTab(Admin $admin): bool
+    {
+        return ! self::isLoanOrMonitorManager($admin);
+    }
+
+    public static function scopePersonalFacilityTicketsForAdmin(Builder $query, Admin $admin): Builder
+    {
+        $matchedUserIds = Ticket::matchedUserIdsForAdmin($admin);
+
+        return $query->where(function (Builder $q) use ($admin, $matchedUserIds): void {
+            $q->where(function (Builder $loanQ) use ($admin, $matchedUserIds): void {
+                self::scopeLoanTickets($loanQ);
+                $loanQ->where(function (Builder $actorQ) use ($admin, $matchedUserIds): void {
+                    $actorQ->where('tickets.created_by_admin_id', $admin->id);
+                    if (! empty($matchedUserIds)) {
+                        $actorQ->orWhereIn('tickets.user_id', $matchedUserIds)
+                            ->orWhereIn('tickets.penerima_alat_user_id', $matchedUserIds);
+                    }
+                });
+            })->orWhere(function (Builder $bookingQ) use ($admin, $matchedUserIds): void {
+                $bookingQ->whereDoesntHave('subUnit', fn (Builder $sq) => self::applyLoanSubUnitConstraint($sq))
+                    ->whereHas('booking')
+                    ->where(function (Builder $submitterQ) use ($admin, $matchedUserIds): void {
+                        $submitterQ->where('tickets.created_by_admin_id', $admin->id);
+                        if (! empty($matchedUserIds)) {
+                            $submitterQ->orWhereIn('tickets.user_id', $matchedUserIds);
+                        }
+                    });
+            });
+        });
+    }
+
+    public static function scopeVisibleFacilityTabTicketsForAdmin(Builder $query, Admin $admin): Builder
+    {
+        return self::usesPersonalFacilityTab($admin)
+            ? self::scopePersonalFacilityTicketsForAdmin($query, $admin)
+            : self::scopeVisibleLoanTicketsForAdmin($query, $admin);
+    }
+
+    public static function applyFacilityTabStageFilter(
+        Builder $query,
+        string $stage,
+        bool $includeBookings,
+        ?Carbon $now = null,
+    ): Builder {
+        $now ??= Carbon::now();
+
+        if ($stage === 'aktif') {
+            return $query->where(function (Builder $q) use ($includeBookings, $now): void {
+                $q->where(function (Builder $loanQ): void {
+                    self::scopeLoanTickets($loanQ)
+                        ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
+                        ->whereNull('dikembalikan_at');
+                });
+
+                if ($includeBookings) {
+                    $q->orWhere(function (Builder $bookingQ) use ($now): void {
+                        $bookingQ->whereDoesntHave('subUnit', fn (Builder $sq) => self::applyLoanSubUnitConstraint($sq))
+                            ->whereHas('booking', function (Builder $bq) use ($now): void {
+                                $bq->whereNotIn('status', BookingService::INACTIVE_BOOKING_STATUSES)
+                                    ->where('tanggal_selesai', '>', $now);
+                            });
+                    });
+                }
+            });
+        }
+
+        if ($stage === 'menunggu_konfirmasi') {
+            return self::scopeLoanTickets($query)
+                ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
+                ->whereNotNull('pengembalian_diajukan_at')
+                ->whereNull('dikembalikan_at');
+        }
+
+        if ($stage === 'menunggu_diserahkan') {
+            return self::scopeLoanTickets($query)
+                ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
+                ->whereNull('diserahkan_at')
+                ->whereNull('dikembalikan_at');
+        }
+
+        if ($stage === 'sedang_dipinjam') {
+            return self::scopeLoanTickets($query)
+                ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
+                ->whereNotNull('diserahkan_at')
+                ->whereNull('dikembalikan_at');
+        }
+
+        if ($stage === 'dikembalikan') {
+            return $query->where(function (Builder $q) use ($includeBookings, $now): void {
+                $q->where(function (Builder $loanQ): void {
+                    self::scopeLoanTickets($loanQ)->whereNotNull('dikembalikan_at');
+                });
+
+                if ($includeBookings) {
+                    $q->orWhere(function (Builder $bookingQ) use ($now): void {
+                        $bookingQ->whereDoesntHave('subUnit', fn (Builder $sq) => self::applyLoanSubUnitConstraint($sq))
+                            ->whereHas('booking', function (Builder $bq) use ($now): void {
+                                $bq->where('status', 'selesai')
+                                    ->orWhere('tanggal_selesai', '<=', $now);
+                            });
+                    });
+                }
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public static function computeFacilityTabStageCounts(
+        Builder $baseQuery,
+        bool $includeBookings,
+        ?Carbon $now = null,
+    ): array {
+        $now ??= Carbon::now();
+        $stages = [
+            'aktif',
+            'menunggu_konfirmasi',
+            'menunggu_diserahkan',
+            'sedang_dipinjam',
+            'dikembalikan',
+            'semua',
+        ];
+
+        $counts = [];
+        foreach ($stages as $stage) {
+            $counts[$stage] = self::applyFacilityTabStageFilter(clone $baseQuery, $stage, $includeBookings, $now)->count();
+        }
+
+        return $counts;
+    }
+
+    public static function countActiveFacilityTabForAdmin(Admin $admin, ?Carbon $now = null): int
+    {
+        $now ??= Carbon::now();
+        $usesPersonalFacility = self::usesPersonalFacilityTab($admin);
+        $baseQuery = self::scopeVisibleFacilityTabTicketsForAdmin(Ticket::query(), $admin)
+            ->whereNotIn('tickets.status', ['reject', 'dibatalkan']);
+
+        return self::applyFacilityTabStageFilter($baseQuery, 'aktif', $usesPersonalFacility, $now)->count();
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, Ticket>  $items
+     * @return \Illuminate\Support\Collection<int, Ticket>
+     */
+    public static function sortFacilityTabTickets(
+        \Illuminate\Support\Collection $items,
+        string $stage,
+        Admin $admin,
+        ?Carbon $now = null,
+    ): \Illuminate\Support\Collection {
+        $now ??= Carbon::now();
+
+        if (in_array($stage, ['aktif', 'menunggu_konfirmasi', 'menunggu_diserahkan', 'sedang_dipinjam'], true)) {
+            return $items->sort(function (Ticket $a, Ticket $b) use ($admin, $now): int {
+                $urgencyRank = function (Ticket $t) use ($admin, $now): int {
+                    if (BookingService::canFinishEarly($t, $admin, $now)) {
+                        return 0;
+                    }
+
+                    $summary = $t->getAttribute('loan_summary');
+                    if (is_array($summary)) {
+                        return match ($summary['status_peminjaman'] ?? '') {
+                            self::STATUS_MENUNGGU_KONFIRMASI_KEMBALI => 0,
+                            self::STATUS_BELUM_DIKEMBALIKAN => 1,
+                            default => 2,
+                        };
+                    }
+
+                    return 2;
+                };
+
+                $aUrgency = $urgencyRank($a);
+                $bUrgency = $urgencyRank($b);
+                if ($aUrgency !== $bUrgency) {
+                    return $aUrgency <=> $bUrgency;
+                }
+
+                $resolveSortTimestamp = function (Ticket $t): int {
+                    $summary = $t->getAttribute('loan_summary');
+                    if (is_array($summary) && isset($summary['sort_date'])) {
+                        return (int) $summary['sort_date'];
+                    }
+
+                    if ($t->booking?->tanggal_mulai) {
+                        return Carbon::parse($t->booking->tanggal_mulai)->timestamp;
+                    }
+
+                    return $t->created_at?->timestamp ?? 0;
+                };
+
+                $aSort = $resolveSortTimestamp($a);
+                $bSort = $resolveSortTimestamp($b);
+                if ($aSort !== $bSort) {
+                    return $aSort <=> $bSort;
+                }
+
+                return $a->id <=> $b->id;
+            })->values();
+        }
+
+        return $items->sortByDesc(function (Ticket $t): array {
+            return [
+                ($t->dikembalikan_at ?? $t->created_at)?->timestamp ?? 0,
+                $t->created_at?->timestamp ?? 0,
+                $t->id,
+            ];
+        })->values();
+    }
+
     public static function isBorrowedByAdmin(Ticket $ticket, Admin $admin): bool
     {
         if ($ticket->isSubmittedBy($admin)) {

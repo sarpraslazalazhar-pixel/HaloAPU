@@ -59,7 +59,10 @@ class MonitorApiController extends Controller
                 $field = $formFields[$su->monitor_asset_field_id];
                 if (is_array($field->opsi)) {
                     foreach ($field->opsi as $opsiItem) {
-                        $assetName = is_array($opsiItem) ? ($opsiItem['label'] ?? json_encode($opsiItem)) : $opsiItem;
+                        $assetName = trim((string) (is_array($opsiItem) ? ($opsiItem['label'] ?? json_encode($opsiItem)) : $opsiItem));
+                        if ($assetName === '') {
+                            continue;
+                        }
                         $configuredAssets->push((object)[
                             'nama_aset' => $assetName,
                             'tipe' => $su->monitor_kategori ?? 'Lainnya'
@@ -90,7 +93,7 @@ class MonitorApiController extends Controller
 
         // 4. Gabungkan dan hilangkan duplikat
         $allAssets = $configuredAssets->merge($historicalAssets)->unique(function ($item) {
-            return $item->tipe . '-' . $item->nama_aset;
+            return trim((string) $item->tipe) . '-' . trim((string) $item->nama_aset);
         })->values();
 
         if ($tipe) {
@@ -109,7 +112,8 @@ class MonitorApiController extends Controller
 
         // 6. Mapping final: tentukan status per aset
         $result = $allAssets->map(function ($asset) use ($bookings, $now, $oneHourAgo, $oneHourLater, $formatWaktu, $viewer) {
-            $assetBookings = $bookings->where('nama_aset', $asset->nama_aset);
+            $targetAssetName = trim((string) $asset->nama_aset);
+            $assetBookings = $bookings->filter(fn ($b) => trim((string) $b->nama_aset) === $targetAssetName);
 
             // 1. Cek apakah sedang aktif berlangsung saat ini (mulai <= now < selesai)
             $activeBooking = $assetBookings->filter(function ($b) use ($now) {

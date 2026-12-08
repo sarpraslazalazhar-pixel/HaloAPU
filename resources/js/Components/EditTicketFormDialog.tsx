@@ -57,6 +57,12 @@ export default function EditTicketFormDialog({ open, onOpenChange, ticket, formF
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-4 pt-2">
+          {errors.form_data && (
+            <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {errors.form_data}
+            </div>
+          )}
+
           <DynamicField
             fields={editableFields}
             values={data.form_data}

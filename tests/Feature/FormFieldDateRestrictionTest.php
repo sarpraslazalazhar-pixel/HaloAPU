@@ -638,6 +638,8 @@ class FormFieldDateRestrictionTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $this->assertSame('2026-01-18', $wizardTicket->fresh()->form_data[(string) $dateField->id]);
+        $this->assertSame('2026-01-18', Carbon::parse($booking->fresh()->tanggal_mulai)->format('Y-m-d'));
+        $this->assertSame('2026-01-18', Carbon::parse($booking->fresh()->tanggal_selesai)->format('Y-m-d'));
     }
 
     public function test_nested_array_parent_payload_and_array_date_payload_do_not_crash_or_persist(): void

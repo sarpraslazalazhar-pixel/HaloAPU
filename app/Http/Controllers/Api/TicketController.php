@@ -2137,11 +2137,11 @@ class TicketController extends Controller
             return response()->json(['message' => 'Tidak ada data yang berubah.'], 422);
         }
 
-        $ticket = $ticket->fresh(['subUnit', 'assignedAdmin', 'user', 'editHistories.editor']);
+        $ticket = $ticket->fresh(['subUnit', 'assignedAdmin', 'user', 'booking', 'editHistories.editor']);
 
         return response()->json([
             'message' => 'Formulir tiket berhasil diperbarui.',
-            'data' => $this->formatTicket($ticket),
+            'data' => $this->formatTicket($ticket, $admin),
             'editHistories' => $ticket->editHistories->map(fn ($h) => $h->toPayload())->values(),
         ]);
     }

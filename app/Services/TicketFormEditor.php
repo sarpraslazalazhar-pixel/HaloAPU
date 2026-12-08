@@ -127,6 +127,7 @@ class TicketFormEditor
         $window = null;
         $formDateChanged = false;
         $formDeadline = null;
+        $bookingSync = null;
         if ($old !== $new && ($subUnit = $ticket->subUnit)) {
             $oldInputs = TicketSlaSchedule::inputs($subUnit, $fields, $old);
             $newInputs = TicketSlaSchedule::inputs($subUnit, $fields, $new);
@@ -141,6 +142,8 @@ class TicketFormEditor
             if ($formDateChanged) {
                 $formDeadline = TicketSlaSchedule::extensionDeadline($newExtension);
             }
+
+            $bookingSync = BookingService::syncFromTicketEdit($ticket, $subUnit, $new, $changes);
         }
 
         $ticket->form_data = $new;
@@ -181,7 +184,13 @@ class TicketFormEditor
             'edit_reason' => $reason,
             'changes' => $changes,
         ]);
-        DB::afterCommit(fn () => self::notify($ticket, $history, $editor));
+        DB::afterCommit(function () use ($ticket, $history, $editor, $bookingSync) {
+            if ($bookingSync && ($bookingSync['schedule_changed'] ?? false)) {
+                BookingService::forgetReminderCache((int) $bookingSync['booking_id']);
+            }
+
+            self::notify($ticket, $history, $editor);
+        });
 
         return $history;
     }

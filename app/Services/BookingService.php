@@ -4,11 +4,16 @@ namespace App\Services;
 
 use App\Models\Admin;
 use App\Models\RoomVehicleBooking;
+use App\Models\SubUnit;
 use App\Models\Ticket;
 use App\Models\TicketLog;
 use App\Models\User;
 use Carbon\Carbon;
+use DateTimeImmutable;
+use DateTimeZone;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 class BookingService
@@ -207,5 +212,471 @@ class BookingService
             'is_active_now' => ! $isInactive && $start->lte($now) && $end->gt($now),
             'can_finish_early' => $viewer !== null && self::canFinishEarly($ticket, $viewer, $now),
         ];
+    }
+
+    /**
+     * Daftar ID field formulir termonitor milik sub-unit (aset & jadwal).
+     *
+     * @return array<int, string>
+     */
+    public static function monitoredFieldIds(SubUnit $subUnit): array
+    {
+        return self::uniqueFieldIds([
+            $subUnit->monitor_asset_field_id,
+            $subUnit->monitor_date_field_id,
+            $subUnit->monitor_end_date_field_id,
+            $subUnit->monitor_start_field_id,
+            $subUnit->monitor_end_field_id,
+        ]);
+    }
+
+    /**
+     * Daftar ID field formulir jadwal (tanggal & jam) milik sub-unit termonitor.
+     *
+     * @return array<int, string>
+     */
+    public static function scheduleFieldIds(SubUnit $subUnit): array
+    {
+        return self::uniqueFieldIds([
+            $subUnit->monitor_date_field_id,
+            $subUnit->monitor_end_date_field_id,
+            $subUnit->monitor_start_field_id,
+            $subUnit->monitor_end_field_id,
+        ]);
+    }
+
+    /**
+     * Cek apakah aset sudah dibooking pada rentang waktu yang beririsan.
+     */
+    public static function hasConflict(
+        string $assetName,
+        Carbon $startDT,
+        Carbon $endDT,
+        ?int $excludeBookingId = null,
+        bool $lockForUpdate = false,
+    ): bool {
+        $normalizedAsset = trim($assetName);
+        if ($normalizedAsset === '') {
+            return false;
+        }
+
+        $query = RoomVehicleBooking::query()
+            ->where('nama_aset', $normalizedAsset)
+            ->whereNotIn('status', self::INACTIVE_BOOKING_STATUSES)
+            ->whereHas('ticket', function ($ticketQuery): void {
+                $ticketQuery->whereNotIn('status', ['reject', 'dibatalkan']);
+            })
+            ->where('tanggal_mulai', '<', $endDT)
+            ->where('tanggal_selesai', '>', $startDT);
+
+        if ($excludeBookingId !== null) {
+            $query->where('id', '!=', $excludeBookingId);
+        }
+
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+
+        return $query->exists();
+    }
+
+    /**
+     * Ambil nama aset ter-normalisasi dari form_data sub-unit termonitor.
+     *
+     * @param  array<string, mixed>  $formData
+     *
+     * @throws ValidationException
+     */
+    public static function resolveAssetName(
+        SubUnit $subUnit,
+        array $formData,
+        ?string $fallbackAssetName = null,
+        bool $requireConfiguredField = false,
+    ): string {
+        $assetFieldId = self::normalizeFieldId($subUnit->monitor_asset_field_id);
+        if ($assetFieldId === null) {
+            return trim((string) ($fallbackAssetName ?: $subUnit->nama_layanan ?: 'Aset Tidak Diketahui'));
+        }
+
+        $rawAsset = $formData[$assetFieldId] ?? null;
+        if (self::isFilledScalar($rawAsset)) {
+            return trim((string) $rawAsset);
+        }
+
+        if (! $requireConfiguredField && $fallbackAssetName !== null && trim($fallbackAssetName) !== '') {
+            return trim($fallbackAssetName);
+        }
+
+        throw ValidationException::withMessages([
+            'form_data.'.$assetFieldId => 'Aset peminjaman wajib dipilih.',
+        ]);
+    }
+
+    /**
+     * Hitung rentang waktu booking (tanggal_mulai, tanggal_selesai) dari form_data.
+     *
+     * @param  array<string, mixed>  $formData
+     * @return array{start: Carbon, end: Carbon}
+     *
+     * @throws ValidationException
+     */
+    public static function resolveScheduleFromFormData(
+        SubUnit $subUnit,
+        array $formData,
+        ?Carbon $fallbackStart = null,
+        ?Carbon $fallbackEnd = null,
+    ): array {
+        $timezone = (string) config('app.timezone', 'Asia/Jakarta');
+        $tz = new DateTimeZone($timezone);
+
+        $dateFieldId = self::normalizeFieldId($subUnit->monitor_date_field_id);
+        $endDateFieldId = self::normalizeFieldId($subUnit->monitor_end_date_field_id);
+        $startFieldId = self::normalizeFieldId($subUnit->monitor_start_field_id);
+        $endFieldId = self::normalizeFieldId($subUnit->monitor_end_field_id);
+
+        if ($dateFieldId !== null) {
+            $rawStartDate = $formData[$dateFieldId] ?? null;
+            if (! self::isFilledScalar($rawStartDate)) {
+                throw ValidationException::withMessages([
+                    'form_data.'.$dateFieldId => 'Tanggal mulai peminjaman wajib diisi.',
+                ]);
+            }
+
+            $startDateStr = FormFieldDateValidator::normalizeDateValue((string) $rawStartDate);
+            if ($startDateStr === null) {
+                throw ValidationException::withMessages([
+                    'form_data.'.$dateFieldId => 'Format tanggal mulai peminjaman tidak valid.',
+                ]);
+            }
+
+            $endDateStr = $startDateStr;
+            if ($endDateFieldId !== null) {
+                $rawEndDate = $formData[$endDateFieldId] ?? null;
+                if ($rawEndDate !== null && ! is_scalar($rawEndDate)) {
+                    throw ValidationException::withMessages([
+                        'form_data.'.$endDateFieldId => 'Format tanggal selesai peminjaman tidak valid.',
+                    ]);
+                }
+
+                if (self::isFilledScalar($rawEndDate)) {
+                    $normalizedEnd = FormFieldDateValidator::normalizeDateValue((string) $rawEndDate);
+                    if ($normalizedEnd === null) {
+                        throw ValidationException::withMessages([
+                            'form_data.'.$endDateFieldId => 'Format tanggal selesai peminjaman tidak valid.',
+                        ]);
+                    }
+                    $endDateStr = $normalizedEnd;
+                }
+            }
+
+            $startDay = Carbon::createFromFormat('!Y-m-d', $startDateStr, $tz);
+            $endDay = Carbon::createFromFormat('!Y-m-d', $endDateStr, $tz);
+            if ($endDay->lt($startDay)) {
+                $errField = $endDateFieldId ?? $dateFieldId;
+                throw ValidationException::withMessages([
+                    'form_data.'.$errField => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
+                ]);
+            }
+
+            $startClock = self::resolveClockField(
+                $startFieldId,
+                $formData,
+                $fallbackStart?->copy()->timezone($tz)->format('H:i:s') ?? '00:00:00',
+                'Waktu mulai peminjaman wajib diisi.',
+                'Format waktu mulai peminjaman tidak valid.',
+                $tz
+            );
+            $endClock = self::resolveClockField(
+                $endFieldId,
+                $formData,
+                $fallbackEnd?->copy()->timezone($tz)->format('H:i:s') ?? '23:59:59',
+                'Waktu selesai peminjaman wajib diisi.',
+                'Format waktu selesai peminjaman tidak valid.',
+                $tz
+            );
+
+            $startDT = Carbon::createFromFormat('!Y-m-d H:i:s', "{$startDateStr} {$startClock}", $tz);
+            $endDT = Carbon::createFromFormat('!Y-m-d H:i:s', "{$endDateStr} {$endClock}", $tz);
+        } else {
+            if ($startFieldId === null || $endFieldId === null) {
+                if ($fallbackStart && $fallbackEnd) {
+                    $startDT = $fallbackStart->copy()->timezone($tz);
+                    $endDT = $fallbackEnd->copy()->timezone($tz);
+                } else {
+                    throw ValidationException::withMessages([
+                        'form_data' => 'Konfigurasi field waktu peminjaman pada layanan belum lengkap.',
+                    ]);
+                }
+            } else {
+                $startDT = self::resolveDateTimeField(
+                    $startFieldId,
+                    $formData,
+                    'Waktu mulai peminjaman wajib diisi.',
+                    'Format waktu mulai peminjaman tidak valid.',
+                    $tz
+                );
+                $endDT = self::resolveDateTimeField(
+                    $endFieldId,
+                    $formData,
+                    'Waktu selesai peminjaman wajib diisi.',
+                    'Format waktu selesai peminjaman tidak valid.',
+                    $tz
+                );
+            }
+        }
+
+        if ($endDT->lte($startDT)) {
+            $errField = $endFieldId ?? $startFieldId ?? $endDateFieldId ?? $dateFieldId;
+            $errKey = $errField !== null ? 'form_data.'.$errField : 'form_data';
+            throw ValidationException::withMessages([
+                $errKey => 'Waktu selesai harus lebih besar dari waktu mulai.',
+            ]);
+        }
+
+        return [
+            'start' => $startDT,
+            'end' => $endDT,
+        ];
+    }
+
+    /**
+     * Sinkronkan record room_vehicle_bookings saat admin mengedit formulir tiket.
+     * Harus dipanggil di dalam transaksi DB yang sama dengan penyimpanan tiket.
+     *
+     * @param  array<string, mixed>  $newFormData
+     * @param  array<string, array{label: string, old: mixed, new: mixed}>  $changes
+     * @return array{booking_id: int, asset_changed: bool, schedule_changed: bool}|null
+     *
+     * @throws ValidationException
+     */
+    public static function syncFromTicketEdit(
+        Ticket $ticket,
+        SubUnit $subUnit,
+        array $newFormData,
+        array $changes,
+    ): ?array {
+        $monitoredIds = self::monitoredFieldIds($subUnit);
+        if (! $subUnit->is_monitored || $monitoredIds === []) {
+            return null;
+        }
+
+        $changedKeys = array_map('strval', array_keys($changes));
+        $changedMonitored = array_values(array_intersect($monitoredIds, $changedKeys));
+        if ($changedMonitored === []) {
+            return null;
+        }
+
+        $booking = $ticket->booking()->lockForUpdate()->first();
+        if (! $booking) {
+            return null;
+        }
+
+        if (in_array(strtolower((string) $booking->status), self::INACTIVE_BOOKING_STATUSES, true)) {
+            throw ValidationException::withMessages([
+                'form_data.'.$changedMonitored[0] => "Jadwal booking dengan status \"{$booking->status}\" tidak dapat diubah.",
+            ]);
+        }
+
+        $assetFieldId = self::normalizeFieldId($subUnit->monitor_asset_field_id);
+        $assetChanged = $assetFieldId !== null && in_array($assetFieldId, $changedKeys, true);
+        $scheduleChanged = array_intersect(self::scheduleFieldIds($subUnit), $changedKeys) !== [];
+
+        $newAssetName = self::resolveAssetName(
+            $subUnit,
+            $newFormData,
+            (string) $booking->nama_aset,
+            requireConfiguredField: $assetChanged,
+        );
+
+        if ($scheduleChanged) {
+            $resolved = self::resolveScheduleFromFormData(
+                $subUnit,
+                $newFormData,
+                $booking->tanggal_mulai ? Carbon::parse($booking->tanggal_mulai) : null,
+                $booking->tanggal_selesai ? Carbon::parse($booking->tanggal_selesai) : null,
+            );
+            $newStartDT = $resolved['start'];
+            $newEndDT = $resolved['end'];
+        } else {
+            // Hanya aset yang ditukar: pertahankan rentang waktu booking eksisting
+            // agar booking yang sedang berjalan tidak tertolak aturan waktu lampau.
+            $newStartDT = Carbon::parse($booking->tanggal_mulai);
+            $newEndDT = Carbon::parse($booking->tanggal_selesai);
+        }
+
+        if (self::hasConflict($newAssetName, $newStartDT, $newEndDT, (int) $booking->id, lockForUpdate: true)) {
+            $errorFieldId = $assetChanged && $assetFieldId !== null
+                ? $assetFieldId
+                : $changedMonitored[0];
+
+            throw ValidationException::withMessages([
+                'form_data.'.$errorFieldId => "Aset \"{$newAssetName}\" sudah dipesan pada jadwal tersebut.",
+            ]);
+        }
+
+        $newTipe = filled($subUnit->monitor_kategori)
+            ? trim((string) $subUnit->monitor_kategori)
+            : (string) ($booking->tipe ?: 'Lainnya');
+
+        $oldStart = $booking->tanggal_mulai ? Carbon::parse($booking->tanggal_mulai) : null;
+        $oldEnd = $booking->tanggal_selesai ? Carbon::parse($booking->tanggal_selesai) : null;
+        $actualAssetChanged = trim((string) $booking->nama_aset) !== $newAssetName;
+        $actualScheduleChanged = ! $oldStart || ! $oldEnd
+            || ! $oldStart->equalTo($newStartDT)
+            || ! $oldEnd->equalTo($newEndDT);
+
+        $booking->update([
+            'tipe' => $newTipe,
+            'nama_aset' => $newAssetName,
+            'tanggal_mulai' => $newStartDT,
+            'tanggal_selesai' => $newEndDT,
+        ]);
+        $ticket->setRelation('booking', $booking);
+
+        return [
+            'booking_id' => (int) $booking->id,
+            'asset_changed' => $actualAssetChanged,
+            'schedule_changed' => $actualScheduleChanged,
+        ];
+    }
+
+    /**
+     * Hapus cache notifikasi reminder jadwal booking agar reminder terkirim ulang untuk jadwal baru.
+     */
+    public static function forgetReminderCache(int $bookingId): void
+    {
+        foreach (['h10', 'started', 'h15_ending'] as $stageKey) {
+            Cache::forget("booking_notif_{$stageKey}_{$bookingId}");
+        }
+    }
+
+    /**
+     * @param  array<int, mixed>  $rawIds
+     * @return array<int, string>
+     */
+    private static function uniqueFieldIds(array $rawIds): array
+    {
+        $ids = [];
+        foreach ($rawIds as $rawId) {
+            $normalized = self::normalizeFieldId($rawId);
+            if ($normalized !== null) {
+                $ids[] = $normalized;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    private static function normalizeFieldId(mixed $id): ?string
+    {
+        if ($id === null) {
+            return null;
+        }
+
+        $trimmed = trim((string) $id);
+
+        return ($trimmed === '' || $trimmed === '0') ? null : $trimmed;
+    }
+
+    private static function isFilledScalar(mixed $value): bool
+    {
+        if (! is_scalar($value)) {
+            return false;
+        }
+
+        return trim((string) $value) !== '';
+    }
+
+    /**
+     * @param  array<string, mixed>  $formData
+     *
+     * @throws ValidationException
+     */
+    private static function resolveClockField(
+        ?string $fieldId,
+        array $formData,
+        string $fallbackClock,
+        string $requiredMessage,
+        string $invalidMessage,
+        DateTimeZone $tz,
+    ): string {
+        if ($fieldId === null) {
+            return $fallbackClock;
+        }
+
+        $raw = $formData[$fieldId] ?? null;
+        if (! self::isFilledScalar($raw)) {
+            throw ValidationException::withMessages([
+                'form_data.'.$fieldId => $requiredMessage,
+            ]);
+        }
+
+        $clock = self::parseClockString((string) $raw, $tz);
+        if ($clock === null) {
+            throw ValidationException::withMessages([
+                'form_data.'.$fieldId => $invalidMessage,
+            ]);
+        }
+
+        return $clock;
+    }
+
+    private static function parseClockString(string $raw, DateTimeZone $tz): ?string
+    {
+        $trimmed = trim($raw);
+        if ($trimmed === '' || str_contains($trimmed, "\0")) {
+            return null;
+        }
+
+        foreach (['H:i', 'H:i:s', 'G:i', 'G:i:s', 'Y-m-d\TH:i', 'Y-m-d\TH:i:s', 'Y-m-d H:i', 'Y-m-d H:i:s'] as $format) {
+            $parsed = DateTimeImmutable::createFromFormat('!'.$format, $trimmed, $tz);
+            if ($parsed && $parsed->format($format) === $trimmed) {
+                return $parsed->format('H:i:s');
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $formData
+     *
+     * @throws ValidationException
+     */
+    private static function resolveDateTimeField(
+        string $fieldId,
+        array $formData,
+        string $requiredMessage,
+        string $invalidMessage,
+        DateTimeZone $tz,
+    ): Carbon {
+        $raw = $formData[$fieldId] ?? null;
+        if (! self::isFilledScalar($raw)) {
+            throw ValidationException::withMessages([
+                'form_data.'.$fieldId => $requiredMessage,
+            ]);
+        }
+
+        $trimmed = trim((string) $raw);
+        if (! str_contains($trimmed, "\0")) {
+            foreach (['Y-m-d\TH:i', 'Y-m-d\TH:i:s', 'Y-m-d H:i', 'Y-m-d H:i:s', 'd/m/Y H:i', 'd/m/Y H:i:s', 'd-m-Y H:i', 'd-m-Y H:i:s'] as $format) {
+                $parsed = DateTimeImmutable::createFromFormat('!'.$format, $trimmed, $tz);
+                if ($parsed && $parsed->format($format) === $trimmed) {
+                    return Carbon::instance($parsed);
+                }
+            }
+
+            if (preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/', $trimmed) === 1) {
+                try {
+                    return Carbon::parse($trimmed)->setTimezone($tz);
+                } catch (\Throwable) {
+                    // Ditangani oleh ValidationException di bawah.
+                }
+            }
+        }
+
+        throw ValidationException::withMessages([
+            'form_data.'.$fieldId => $invalidMessage,
+        ]);
     }
 }

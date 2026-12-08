@@ -12,6 +12,7 @@ class Ticket extends Model
     public const WORKLOAD_FINISHED_STATUSES = ['solve', 'selesai'];
 
     public $incrementing = false;
+
     protected $keyType = 'integer';
 
     /**
@@ -19,22 +20,30 @@ class Ticket extends Model
      */
     public function scopeLaporanFilter($query, array $filters): void
     {
-        $year     = $filters['year'] ?? null;
-        $month    = $filters['month'] ?? null;
+        $year = $filters['year'] ?? null;
+        $month = $filters['month'] ?? null;
         $dateFrom = $filters['date_from'] ?? null;
-        $dateTo   = $filters['date_to'] ?? null;
-        $unitId   = $filters['unit_id'] ?? null;
+        $dateTo = $filters['date_to'] ?? null;
+        $unitId = $filters['unit_id'] ?? null;
         $subUnitId = $filters['sub_unit_id'] ?? null;
-        $status   = $filters['status'] ?? null;
+        $status = $filters['status'] ?? null;
         $divisiId = $filters['divisi_id'] ?? null;
-        $search   = $filters['search'] ?? null;
+        $search = $filters['search'] ?? null;
 
         if ($dateFrom || $dateTo) {
-            if ($dateFrom) $query->where('tickets.created_at', '>=', $dateFrom . ' 00:00:00');
-            if ($dateTo)   $query->where('tickets.created_at', '<=', $dateTo . ' 23:59:59');
+            if ($dateFrom) {
+                $query->where('tickets.created_at', '>=', $dateFrom.' 00:00:00');
+            }
+            if ($dateTo) {
+                $query->where('tickets.created_at', '<=', $dateTo.' 23:59:59');
+            }
         } else {
-            if ($year)  $query->whereYear('tickets.created_at', $year);
-            if ($month) $query->whereMonth('tickets.created_at', $month);
+            if ($year) {
+                $query->whereYear('tickets.created_at', $year);
+            }
+            if ($month) {
+                $query->whereMonth('tickets.created_at', $month);
+            }
         }
 
         if ($unitId) {
@@ -58,9 +67,9 @@ class Ticket extends Model
         if ($search) {
             $query->where(function ($q) use ($search) {
                 $q->where('tickets.id', 'like', "%{$search}%")
-                  ->orWhereHas('user', fn ($u) => $u->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
-                  ->orWhereHas('createdByAdmin', fn ($a) => $a->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
-                  ->orWhereHas('subUnit', fn ($s) => $s->where('nama_layanan', 'like', "%{$search}%"));
+                    ->orWhereHas('user', fn ($u) => $u->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
+                    ->orWhereHas('createdByAdmin', fn ($a) => $a->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
+                    ->orWhereHas('subUnit', fn ($s) => $s->where('nama_layanan', 'like', "%{$search}%"));
             });
         }
     }
@@ -79,37 +88,40 @@ class Ticket extends Model
         });
 
     }
+
     protected $fillable = [
         'user_id', 'created_by_admin_id', 'divisi_id', 'org_unit_id', 'jabatan_id',
         'unit_id', 'sub_unit_id', 'form_data', 'status', 'priority', 'assigned_admin_id',
         'assignment_queued_at', 'assignment_resume_status',
         'work_hours_resume_status', 'work_hours_sla_paused_at',
         'source',
-        'revision_count', 'waiting_approval_at', 'is_result_accepted',
+        'revision_count', 'waiting_approval_at', 'is_result_accepted', 'deliverable_url',
         'diserahkan_at', 'diserahkan_oleh_admin_id', 'penerima_alat_user_id', 'penerima_alat', 'kondisi_serah', 'catatan_serah',
         'pengembalian_diajukan_at', 'catatan_pengajuan_kembali',
-        'dikembalikan_at', 'diterima_kembali_oleh_admin_id', 'kondisi_kembali', 'catatan_kembali'
+        'dikembalikan_at', 'diterima_kembali_oleh_admin_id', 'kondisi_kembali', 'catatan_kembali',
     ];
 
     public function getFormattedIdAttribute()
     {
         $id = (string) $this->id;
         if (strlen($id) === 9) {
-            return substr($id, 0, 3) . '-' . substr($id, 3, 3) . '-' . substr($id, 6, 3);
+            return substr($id, 0, 3).'-'.substr($id, 3, 3).'-'.substr($id, 6, 3);
         }
+
         return $id;
     }
 
     public function getJudulAttribute()
     {
-        if (!empty($this->form_data) && is_array($this->form_data)) {
+        if (! empty($this->form_data) && is_array($this->form_data)) {
             foreach ($this->form_data as $key => $value) {
-                if (is_string($value) && !empty($value) && strlen($value) < 100) {
+                if (is_string($value) && ! empty($value) && strlen($value) < 100) {
                     return $value;
                 }
             }
         }
-        return $this->subUnit ? $this->subUnit->nama_layanan : 'Tiket #' . $this->formatted_id;
+
+        return $this->subUnit ? $this->subUnit->nama_layanan : 'Tiket #'.$this->formatted_id;
     }
 
     /**
@@ -304,7 +316,7 @@ class Ticket extends Model
             return [];
         }
 
-        return \App\Models\User::where(function ($q) use ($admin) {
+        return User::where(function ($q) use ($admin) {
             $hasCondition = false;
             if (! empty($admin->username)) {
                 $q->where('username', $admin->username);
@@ -333,7 +345,7 @@ class Ticket extends Model
             return [];
         }
 
-        return \App\Models\Admin::where(function ($q) use ($user) {
+        return Admin::where(function ($q) use ($user) {
             $hasCondition = false;
             if (! empty($user->username)) {
                 $q->where('username', $user->username);
@@ -360,6 +372,7 @@ class Ticket extends Model
 
         if (! $user) {
             $query->whereRaw('1 = 0');
+
             return;
         }
 
@@ -393,8 +406,9 @@ class Ticket extends Model
     {
         $admin ??= auth('admin')->user();
 
-        if (!$admin) {
+        if (! $admin) {
             $query->whereRaw('1 = 0');
+
             return;
         }
 
@@ -403,13 +417,13 @@ class Ticket extends Model
         // Exclude tiket yang diajukan sendiri
         $query->where(function ($notOwn) use ($admin) {
             $notOwn->whereNull('tickets.created_by_admin_id')
-                   ->orWhere('tickets.created_by_admin_id', '!=', $admin->id);
+                ->orWhere('tickets.created_by_admin_id', '!=', $admin->id);
         });
 
-        if (!empty($matchedUserIds)) {
+        if (! empty($matchedUserIds)) {
             $query->where(function ($notUser) use ($matchedUserIds) {
                 $notUser->whereNull('tickets.user_id')
-                        ->orWhereNotIn('tickets.user_id', $matchedUserIds);
+                    ->orWhereNotIn('tickets.user_id', $matchedUserIds);
             });
         }
 
@@ -424,13 +438,13 @@ class Ticket extends Model
             $q->where('tickets.assigned_admin_id', $admin->id);
 
             $unitIds = $admin->units()->pluck('units.id')->filter()->all();
-            if (!empty($unitIds)) {
+            if (! empty($unitIds)) {
                 $q->orWhereIn('tickets.unit_id', $unitIds)
-                  ->orWhereHas('subUnit', fn ($sq) => $sq->whereIn('unit_id', $unitIds));
+                    ->orWhereHas('subUnit', fn ($sq) => $sq->whereIn('unit_id', $unitIds));
             }
 
             $subUnitIds = $admin->subUnits()->pluck('sub_units.id')->filter()->all();
-            if (!empty($subUnitIds)) {
+            if (! empty($subUnitIds)) {
                 $q->orWhereIn('tickets.sub_unit_id', $subUnitIds);
             }
         });
@@ -443,8 +457,9 @@ class Ticket extends Model
     {
         $admin ??= auth('admin')->user();
 
-        if (!$admin) {
+        if (! $admin) {
             $query->whereRaw('1 = 0');
+
             return;
         }
 
@@ -453,7 +468,7 @@ class Ticket extends Model
         $query->where(function ($q) use ($admin, $matchedUserIds) {
             $q->where('tickets.created_by_admin_id', $admin->id);
 
-            if (!empty($matchedUserIds)) {
+            if (! empty($matchedUserIds)) {
                 $q->orWhereIn('tickets.user_id', $matchedUserIds);
             }
         });
@@ -482,8 +497,9 @@ class Ticket extends Model
     {
         $admin ??= auth('admin')->user();
 
-        if (!$admin) {
+        if (! $admin) {
             $query->whereRaw('1 = 0');
+
             return;
         }
 
@@ -500,18 +516,18 @@ class Ticket extends Model
             $q->where('tickets.created_by_admin_id', $admin->id);
             $q->orWhere('tickets.assigned_admin_id', $admin->id);
 
-            if (!empty($matchedUserIds)) {
+            if (! empty($matchedUserIds)) {
                 $q->orWhereIn('tickets.user_id', $matchedUserIds);
             }
 
             $unitIds = $admin->units()->pluck('units.id')->filter()->all();
-            if (!empty($unitIds)) {
+            if (! empty($unitIds)) {
                 $q->orWhereIn('tickets.unit_id', $unitIds)
-                  ->orWhereHas('subUnit', fn ($sq) => $sq->whereIn('unit_id', $unitIds));
+                    ->orWhereHas('subUnit', fn ($sq) => $sq->whereIn('unit_id', $unitIds));
             }
 
             $subUnitIds = $admin->subUnits()->pluck('sub_units.id')->filter()->all();
-            if (!empty($subUnitIds)) {
+            if (! empty($subUnitIds)) {
                 $q->orWhereIn('tickets.sub_unit_id', $subUnitIds);
             }
         });
@@ -532,7 +548,7 @@ class Ticket extends Model
         }
 
         $unitIds = $admin->units()->pluck('units.id')->filter()->all();
-        if (!empty($unitIds)) {
+        if (! empty($unitIds)) {
             if (in_array((int) $this->unit_id, $unitIds)) {
                 return true;
             }
@@ -542,11 +558,10 @@ class Ticket extends Model
         }
 
         $subUnitIds = $admin->subUnits()->pluck('sub_units.id')->filter()->all();
-        if (!empty($subUnitIds) && in_array((int) $this->sub_unit_id, $subUnitIds)) {
+        if (! empty($subUnitIds) && in_array((int) $this->sub_unit_id, $subUnitIds)) {
             return true;
         }
 
         return false;
     }
 }
-

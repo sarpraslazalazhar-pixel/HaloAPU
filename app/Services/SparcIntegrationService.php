@@ -192,6 +192,7 @@ class SparcIntegrationService
             'haloapuStatus' => (string) $ticket->status,
             'revisionCount' => (int) $ticket->revision_count,
             'isResultAccepted' => (bool) $ticket->is_result_accepted,
+            'deliverableUrl' => $ticket->deliverable_url ? (string) $ticket->deliverable_url : null,
             'slaResponseDeadline' => $ticket->slaTracking?->sla_response_deadline?->toIso8601String(),
             'slaResolutionDeadline' => $ticket->slaTracking?->sla_resolution_deadline?->toIso8601String(),
             'isSlaBreached' => (bool) ($ticket->slaTracking?->isBreached() ?? false),

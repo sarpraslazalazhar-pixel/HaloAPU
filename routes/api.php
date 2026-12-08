@@ -10,6 +10,8 @@ use App\Http\Controllers\Api\NotificationApiController;
 use App\Http\Controllers\Api\ServiceController;
 use App\Http\Controllers\Api\SparcIntegrationController;
 use App\Http\Controllers\Api\TicketController;
+use App\Http\Middleware\EnsureUserAccountActive;
+use Illuminate\Broadcasting\BroadcastController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:api-login');
@@ -18,7 +20,7 @@ Route::post('/contact-admin', [AuthController::class, 'contactAdmin'])->middlewa
 Route::get('/app-version', [AppVersionController::class, 'show'])->middleware('throttle:60,1');
 Route::post('/internal/app-releases', [AppVersionController::class, 'storeInternal'])->middleware('throttle:20,1');
 
-Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserAccountActive::class.':api'])->group(function () {
+Route::middleware(['auth:sanctum', EnsureUserAccountActive::class.':api'])->group(function () {
     // Proxy to serve attachments with CORS headers for Flutter Web
     Route::get('/attachments/serve', [TicketController::class, 'serveAttachment']);
 
@@ -43,7 +45,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureUserAccountActive:
 
     // WebSocket channel auth for Bearer tokens (Flutter). The web route
     // /broadcasting/auth is session-only, so mobile needs its own entrypoint.
-    Route::post('/broadcasting/auth', [\Illuminate\Broadcasting\BroadcastController::class, 'authenticate']);
+    Route::post('/broadcasting/auth', [BroadcastController::class, 'authenticate']);
 
     // Dashboard
     Route::get('/dashboard', [DashboardApiController::class, 'index']);
@@ -107,9 +109,12 @@ Route::prefix('integrations/sparc')
     ->middleware('sparc.token')
     ->group(function () {
         Route::get('ping', [SparcIntegrationController::class, 'ping']);
+        Route::get('humas-accounts', [SparcIntegrationController::class, 'humasAccounts']);
         Route::get('tickets', [SparcIntegrationController::class, 'index']);
         Route::get('tickets/{id}', [SparcIntegrationController::class, 'show']);
         Route::post('tickets/{id}/status', [SparcIntegrationController::class, 'updateStatus']);
         Route::post('tickets/{id}/reply', [SparcIntegrationController::class, 'reply']);
+        Route::post('tickets/{id}/publish-reminder', [SparcIntegrationController::class, 'publishReminder']);
+        Route::post('tickets/{id}/deliverable', [SparcIntegrationController::class, 'updateDeliverable']);
         Route::get('attachments/{attachment}', [SparcIntegrationController::class, 'streamAttachment']);
     });

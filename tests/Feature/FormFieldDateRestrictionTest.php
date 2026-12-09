@@ -120,80 +120,94 @@ class FormFieldDateRestrictionTest extends TestCase
 
     public function test_form_field_crud_stores_and_resets_restrict_to_submission_month(): void
     {
-        // Store date field omitting flag -> defaults to true (Maksimal akhir bulan pengajuan)
+        // Store date field omitting flags -> defaults to false (Mulai hari ini - bebas bulan)
         $this->actingAs($this->admin, 'admin')
             ->post(route('admin.peraturan-form.store', $this->subUnit->id), [
-                'label' => 'Tanggal Default Terbatas',
+                'label' => 'Tanggal Default Bebas Bulan',
                 'tipe_field' => 'tanggal',
                 'wajib' => false,
             ])
             ->assertSessionHasNoErrors();
 
-        $defaultRestricted = FormField::where('label', 'Tanggal Default Terbatas')->firstOrFail();
-        $this->assertTrue($defaultRestricted->restrict_to_submission_month);
-        $this->assertTrue($defaultRestricted->isRestrictedToSubmissionMonth());
+        $defaultFreeMonth = FormField::where('label', 'Tanggal Default Bebas Bulan')->firstOrFail();
+        $this->assertFalse($defaultFreeMonth->restrict_to_submission_month);
+        $this->assertFalse($defaultFreeMonth->allow_past_dates);
+        $this->assertFalse($defaultFreeMonth->isRestrictedToSubmissionMonth());
+        $this->assertFalse($defaultFreeMonth->allowsPastDates());
 
-        // Store free-month date field (`false` = Bebas pilih bulan)
+        // Store month-restricted date field (`true` = Maksimal akhir bulan pengajuan)
         $this->actingAs($this->admin, 'admin')
             ->post(route('admin.peraturan-form.store', $this->subUnit->id), [
-                'label' => 'Tanggal Bebas Bulan',
+                'label' => 'Tanggal Maks Bulan',
                 'tipe_field' => 'tanggal',
                 'wajib' => false,
-                'restrict_to_submission_month' => false,
+                'restrict_to_submission_month' => true,
             ])
             ->assertSessionHasNoErrors();
 
-        $freeMonth = FormField::where('label', 'Tanggal Bebas Bulan')->firstOrFail();
-        $this->assertFalse($freeMonth->restrict_to_submission_month);
-        $this->assertFalse($freeMonth->isRestrictedToSubmissionMonth());
+        $restrictedMonth = FormField::where('label', 'Tanggal Maks Bulan')->firstOrFail();
+        $this->assertTrue($restrictedMonth->restrict_to_submission_month);
+        $this->assertTrue($restrictedMonth->isRestrictedToSubmissionMonth());
 
-        // Verify default-created field rejects next month, while `Bebas Bulan` (`false`) accepts next month
+        // Verify `Maks. Bulan` rejects next month, while default (`Mulai hari ini - bebas bulan`) accepts next month and rejects yesterday
         $this->actingAs($this->user, 'web')
             ->post(route('tiket.store'), [
                 'unit_id' => $this->unit->id,
                 'sub_unit_id' => $this->subUnit->id,
                 'form_data' => [
-                    (string) $this->textField->id => 'Uji Default Bulan',
-                    (string) $defaultRestricted->id => '2027-01-05',
+                    (string) $this->textField->id => 'Uji Maks Bulan',
+                    (string) $restrictedMonth->id => '2027-01-05',
                 ],
             ])
-            ->assertSessionHasErrors('form_data.'.$defaultRestricted->id);
+            ->assertSessionHasErrors('form_data.'.$restrictedMonth->id);
 
         $this->actingAs($this->user, 'web')
             ->post(route('tiket.store'), [
                 'unit_id' => $this->unit->id,
                 'sub_unit_id' => $this->subUnit->id,
                 'form_data' => [
-                    (string) $this->textField->id => 'Uji Bebas Bulan',
-                    (string) $freeMonth->id => '2027-01-05',
+                    (string) $this->textField->id => 'Uji Default Bebas Bulan',
+                    (string) $defaultFreeMonth->id => '2027-01-05',
                 ],
             ])
             ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->user, 'web')
+            ->post(route('tiket.store'), [
+                'unit_id' => $this->unit->id,
+                'sub_unit_id' => $this->subUnit->id,
+                'form_data' => [
+                    (string) $this->textField->id => 'Uji Default Tolak Kemarin',
+                    (string) $defaultFreeMonth->id => '2026-12-09',
+                ],
+            ])
+            ->assertSessionHasErrors('form_data.'.$defaultFreeMonth->id);
 
         $this->app['auth']->forgetGuards();
 
         // Update restricted field to `teks_pendek` -> resets restrict_to_submission_month to false
         $this->actingAs($this->admin, 'admin')
-            ->put(route('admin.peraturan-form.update', $defaultRestricted->id), [
-                'label' => 'Tanggal Default Terbatas',
+            ->put(route('admin.peraturan-form.update', $restrictedMonth->id), [
+                'label' => 'Tanggal Maks Bulan',
                 'tipe_field' => 'teks_pendek',
                 'wajib' => true,
                 'restrict_to_submission_month' => true,
             ])
             ->assertSessionHasNoErrors();
 
-        $this->assertFalse($defaultRestricted->fresh()->restrict_to_submission_month);
+        $this->assertFalse($restrictedMonth->fresh()->restrict_to_submission_month);
 
-        // Update `teks_pendek` back to `tanggal` omitting flag -> defaults back to true
+        // Update `teks_pendek` back to `tanggal` omitting flag -> defaults to false (Mulai hari ini - bebas bulan)
         $this->actingAs($this->admin, 'admin')
-            ->put(route('admin.peraturan-form.update', $defaultRestricted->id), [
-                'label' => 'Tanggal Default Terbatas',
+            ->put(route('admin.peraturan-form.update', $restrictedMonth->id), [
+                'label' => 'Tanggal Maks Bulan',
                 'tipe_field' => 'tanggal',
                 'wajib' => true,
             ])
             ->assertSessionHasNoErrors();
 
-        $this->assertTrue($defaultRestricted->fresh()->restrict_to_submission_month);
+        $this->assertFalse($restrictedMonth->fresh()->restrict_to_submission_month);
+        $this->assertFalse($restrictedMonth->fresh()->allow_past_dates);
     }
 
     public function test_user_wizard_enforces_submission_month_limit_and_ignores_hidden_conditional_fields(): void

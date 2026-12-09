@@ -72,23 +72,23 @@ interface DateModeOption {
 
 const DATE_MODE_OPTIONS: DateModeOption[] = [
   {
-    mode: 'submission_month',
-    title: 'Maksimal akhir bulan pengajuan',
-    badgeLabel: 'Maks. Bulan Pengajuan',
-    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
-    activeCardClass: 'border-amber-300 bg-amber-50/80',
-    radioClass: 'text-amber-600',
-    defaultTag: true,
-    description: 'Mulai hari ini sampai akhir bulan saat tiket diajukan (tidak bisa melewati bulan tersebut).',
-  },
-  {
     mode: 'future_only',
     title: 'Mulai hari ini - bebas bulan',
     badgeLabel: 'Mulai Hari Ini • Bebas Bulan',
     badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
     activeCardClass: 'border-sky-300 bg-sky-50/70',
     radioClass: 'text-sky-600',
+    defaultTag: true,
     description: 'Pengaju bebas memilih bulan/tahun mendatang mulai hari ini (tanggal sebelum hari ini terkunci).',
+  },
+  {
+    mode: 'submission_month',
+    title: 'Maksimal akhir bulan pengajuan',
+    badgeLabel: 'Maks. Bulan Pengajuan',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+    activeCardClass: 'border-amber-300 bg-amber-50/80',
+    radioClass: 'text-amber-600',
+    description: 'Mulai hari ini sampai akhir bulan saat tiket diajukan (tidak bisa melewati bulan tersebut).',
   },
   {
     mode: 'unrestricted',
@@ -195,7 +195,7 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  tipe_field: 'teks_pendek',
  wajib: false,
     extends_resolution_sla: false,
-    restrict_to_submission_month: true,
+    restrict_to_submission_month: false,
     allow_past_dates: false,
     // SAFETY: opsi represents string array options for select/radio/checkbox fields.
  opsi: [] as string[],
@@ -253,7 +253,7 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
       extends_resolution_sla: !!field.extends_resolution_sla,
       allow_past_dates: field.tipe_field === 'tanggal' ? !!field.allow_past_dates : false,
       restrict_to_submission_month: field.tipe_field === 'tanggal'
-        ? !field.allow_past_dates && field.restrict_to_submission_month !== false
+        ? !field.allow_past_dates && field.restrict_to_submission_month === true
         : false,
       opsi: field.opsi || [],
  parent_field_id: field.parent_field_id || '',
@@ -307,7 +307,7 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
 
  const isDateField = currentData.tipe_field === 'tanggal';
  const allowPastDates = isDateField && !!currentData.allow_past_dates;
- const restrictToSubmissionMonth = isDateField && !allowPastDates && currentData.restrict_to_submission_month !== false;
+ const restrictToSubmissionMonth = isDateField && !allowPastDates && currentData.restrict_to_submission_month === true;
 
  // Parent parsing
  const payload = {
@@ -482,7 +482,7 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
        ? (d.tipe_field === 'tanggal' ? d.allow_past_dates : false)
        : false,
      restrict_to_submission_month: v === 'tanggal'
-       ? (d.tipe_field === 'tanggal' ? (!d.allow_past_dates && d.restrict_to_submission_month) : true)
+       ? (d.tipe_field === 'tanggal' ? (!d.allow_past_dates && d.restrict_to_submission_month) : false)
        : false,
    }));
  }}
@@ -544,7 +544,7 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
                               <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
                                 <span>{option.title}</span>
                                 {option.defaultTag && (
-                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
                                     Default
                                   </span>
                                 )}

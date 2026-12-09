@@ -71,6 +71,6 @@ class FormField extends Model
     {
         return $this->tipe_field === 'tanggal'
             && ! $this->allowsPastDates()
-            && ($this->restrict_to_submission_month ?? true);
+            && (bool) ($this->restrict_to_submission_month ?? false);
     }
 }

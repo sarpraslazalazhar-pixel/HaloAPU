@@ -199,7 +199,7 @@ class FormFieldController extends Controller
 
         if ($request->has('allow_past_dates')) {
             $allowPast = $request->boolean('allow_past_dates');
-        } elseif ($request->has('restrict_to_submission_month') && $request->boolean('restrict_to_submission_month')) {
+        } elseif ($request->boolean('restrict_to_submission_month')) {
             // Explicit month restriction turns off unrestricted past dates when allow_past_dates is omitted.
             $allowPast = false;
         } elseif ($existing === null || $existing->tipe_field !== 'tanggal') {
@@ -219,9 +219,10 @@ class FormFieldController extends Controller
         if ($request->has('restrict_to_submission_month')) {
             $validated['restrict_to_submission_month'] = $request->boolean('restrict_to_submission_month');
         } elseif ($existing === null || $existing->tipe_field !== 'tanggal') {
-            $validated['restrict_to_submission_month'] = true;
+            // Default: mulai hari ini - bebas bulan.
+            $validated['restrict_to_submission_month'] = false;
         } else {
-            $validated['restrict_to_submission_month'] = (bool) ($existing->restrict_to_submission_month ?? true);
+            $validated['restrict_to_submission_month'] = (bool) ($existing->restrict_to_submission_month ?? false);
         }
 
         return $validated;

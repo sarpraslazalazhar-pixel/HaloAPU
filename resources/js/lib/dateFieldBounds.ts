@@ -161,7 +161,7 @@ export function isDateFieldRestrictedToSubmissionMonth(
 ): boolean {
   return field.tipe_field === 'tanggal'
     && !isDateFieldPastAllowed(field)
-    && field.restrict_to_submission_month !== false;
+    && field.restrict_to_submission_month === true;
 }
 
 export function getDateFieldRangeMode(field: DateFieldRule): DateFieldRangeMode {

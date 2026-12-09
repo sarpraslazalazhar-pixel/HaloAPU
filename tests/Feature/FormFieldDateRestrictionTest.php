@@ -705,4 +705,187 @@ class FormFieldDateRestrictionTest extends TestCase
 
         $this->assertNotNull($requiredChild->id);
     }
+
+    public function test_unrestricted_past_date_mode_allows_past_and_future_dates_while_future_only_keeps_today_lock(): void
+    {
+        // Create unrestricted date field (`allow_past_dates = true` should normalize `restrict_to_submission_month = false`)
+        $this->actingAs($this->admin, 'admin')
+            ->post(route('admin.peraturan-form.store', $this->subUnit->id), [
+                'label' => 'Tanggal Lampau Bebas',
+                'tipe_field' => 'tanggal',
+                'wajib' => false,
+                'restrict_to_submission_month' => true,
+                'allow_past_dates' => true,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $pastAllowedField = FormField::where('label', 'Tanggal Lampau Bebas')->firstOrFail();
+        $this->assertTrue($pastAllowedField->allow_past_dates);
+        $this->assertFalse($pastAllowedField->restrict_to_submission_month);
+        $this->assertTrue($pastAllowedField->allowsPastDates());
+        $this->assertFalse($pastAllowedField->isRestrictedToSubmissionMonth());
+
+        $this->app['auth']->forgetGuards();
+
+        // User Wizard: accepts past date (`15/11/2026` -> normalized `2026-11-15`), rejects invalid calendar date
+        $this->actingAs($this->user, 'web')
+            ->post(route('tiket.store'), [
+                'unit_id' => $this->unit->id,
+                'sub_unit_id' => $this->subUnit->id,
+                'form_data' => [
+                    (string) $this->textField->id => 'Rekaman CCTV Lampau',
+                    (string) $pastAllowedField->id => '15/11/2026',
+                ],
+            ])
+            ->assertRedirect(route('tiket.riwayat'))
+            ->assertSessionHasNoErrors();
+
+        $wizardTicket = Ticket::where('user_id', $this->user->id)
+            ->whereNull('created_by_admin_id')
+            ->latest('id')
+            ->firstOrFail();
+        $this->assertSame('2026-11-15', $wizardTicket->form_data[(string) $pastAllowedField->id]);
+
+        $this->actingAs($this->user, 'web')
+            ->post(route('tiket.store'), [
+                'unit_id' => $this->unit->id,
+                'sub_unit_id' => $this->subUnit->id,
+                'form_data' => [
+                    (string) $this->textField->id => 'Tanggal Mustahil',
+                    (string) $pastAllowedField->id => '2026-02-30',
+                ],
+            ])
+            ->assertSessionHasErrors('form_data.'.$pastAllowedField->id);
+
+        $this->app['auth']->forgetGuards();
+
+        // Admin Create: accepts past date on unrestricted field, rejects past date on future_only field
+        $this->actingAs($this->admin, 'admin')
+            ->post(route('admin.tiket.store'), [
+                'unit_id' => $this->unit->id,
+                'sub_unit_id' => $this->subUnit->id,
+                'form_data' => [
+                    (string) $this->textField->id => 'Admin Past Date Valid',
+                    (string) $pastAllowedField->id => '2025-08-17',
+                    (string) $this->freeDateField->id => '2027-02-10',
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        // Bulk Create (Admin & User): accepts past date on `allow_past_dates = true`, rejects past on `future_only`
+        $this->actingAs($this->admin, 'admin')
+            ->post(route('admin.tickets.bulk.store'), [
+                'tickets' => [
+                    [
+                        'unit_id' => $this->unit->id,
+                        'sub_unit_id' => $this->subUnit->id,
+                        'priority' => 'Sedang',
+                        'form_data' => json_encode([
+                            (string) $this->textField->id => 'Bulk Past Valid',
+                            (string) $pastAllowedField->id => '2026-01-05',
+                        ]),
+                    ],
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin, 'admin')
+            ->post(route('admin.tickets.bulk.store'), [
+                'tickets' => [
+                    [
+                        'unit_id' => $this->unit->id,
+                        'sub_unit_id' => $this->subUnit->id,
+                        'priority' => 'Sedang',
+                        'form_data' => json_encode([
+                            (string) $this->textField->id => 'Bulk FutureOnly Rejects Past',
+                            (string) $this->freeDateField->id => '2026-12-09',
+                        ]),
+                    ],
+                ],
+            ])
+            ->assertSessionHasErrors('tickets.0.form_data.'.$this->freeDateField->id);
+
+        $this->app['auth']->forgetGuards();
+
+        // API store + show metadata parity for `allow_past_dates`
+        Sanctum::actingAs($this->user);
+        $apiResponse = $this->postJson('/api/tickets', [
+            'sub_unit_id' => $this->subUnit->id,
+            'form_data' => [
+                (string) $this->textField->id => 'API Past Date Valid',
+                (string) $pastAllowedField->id => '2026-10-01',
+            ],
+        ]);
+        $apiResponse->assertSuccessful();
+
+        $apiTicketId = (int) str_replace('-', '', (string) $apiResponse->json('data.id'));
+        $this->getJson('/api/tickets/'.$apiTicketId)
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $pastAllowedField->id,
+                'restrict_to_submission_month' => false,
+                'allow_past_dates' => true,
+            ]);
+
+        $this->app['auth']->forgetGuards();
+
+        // Admin Edit: unrestricted allows changing to earlier date (< ticket.created_at), while future_only rejects it
+        $this->actingAs($this->admin, 'admin')
+            ->patch(route('admin.tiket.form', $wizardTicket), [
+                'form_data' => [
+                    (string) $this->textField->id => 'Edit Tanggal Lampau',
+                    (string) $pastAllowedField->id => '01/10/2026',
+                ],
+                'priority' => 'Sedang',
+                'edit_reason' => 'Koreksi tanggal kejadian lampau',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('2026-10-01', $wizardTicket->fresh()->form_data[(string) $pastAllowedField->id]);
+
+        $this->actingAs($this->admin, 'admin')
+            ->patch(route('admin.tiket.form', $wizardTicket), [
+                'form_data' => [
+                    (string) $this->textField->id => 'Edit FutureOnly Lampau Ditolak',
+                    (string) $this->freeDateField->id => '2026-12-09',
+                ],
+                'priority' => 'Sedang',
+                'edit_reason' => 'Uji tolak tanggal sebelum pengajuan pada mode mulai hari ini',
+            ])
+            ->assertSessionHasErrors('form_data.'.$this->freeDateField->id);
+
+        // Switching field back to submission_month (omitting allow_past_dates) clears allow_past_dates; switching type clears both
+        $this->actingAs($this->admin, 'admin')
+            ->put(route('admin.peraturan-form.update', $pastAllowedField->id), [
+                'label' => 'Tanggal Lampau Bebas',
+                'tipe_field' => 'tanggal',
+                'wajib' => false,
+                'restrict_to_submission_month' => true,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertFalse($pastAllowedField->fresh()->allow_past_dates);
+        $this->assertTrue($pastAllowedField->fresh()->restrict_to_submission_month);
+
+        $this->actingAs($this->admin, 'admin')
+            ->put(route('admin.peraturan-form.update', $pastAllowedField->id), [
+                'label' => 'Tanggal Lampau Bebas',
+                'tipe_field' => 'tanggal',
+                'wajib' => false,
+                'allow_past_dates' => true,
+            ])
+            ->assertSessionHasNoErrors();
+        $this->assertTrue($pastAllowedField->fresh()->allow_past_dates);
+
+        $this->actingAs($this->admin, 'admin')
+            ->put(route('admin.peraturan-form.update', $pastAllowedField->id), [
+                'label' => 'Tanggal Lampau Bebas',
+                'tipe_field' => 'teks_pendek',
+                'wajib' => false,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertFalse($pastAllowedField->fresh()->allow_past_dates);
+        $this->assertFalse($pastAllowedField->fresh()->restrict_to_submission_month);
+    }
 }

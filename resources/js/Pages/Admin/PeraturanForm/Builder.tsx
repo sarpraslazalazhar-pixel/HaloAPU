@@ -21,7 +21,7 @@ import {
  arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { isDateFieldRestrictedToSubmissionMonth } from '@/lib/dateFieldBounds';
+import { getDateFieldRangeMode, type DateFieldRangeMode } from '@/lib/dateFieldBounds';
 
 interface Unit {
  id: number;
@@ -43,6 +43,7 @@ interface FormField {
  wajib: boolean;
   extends_resolution_sla?: boolean | null;
   restrict_to_submission_month?: boolean | null;
+  allow_past_dates?: boolean | null;
   opsi: string[] | null;
  parent_field_id: number | null;
  trigger_value: string | null;
@@ -56,6 +57,62 @@ interface FormBuilderProps {
  allFields: FormField[];
  tipeFields: string[];
  tipeDenganOpsi: string[];
+}
+
+interface DateModeOption {
+  mode: DateFieldRangeMode;
+  title: string;
+  badgeLabel: string;
+  badgeClass: string;
+  activeCardClass: string;
+  radioClass: string;
+  defaultTag?: boolean;
+  description: string;
+}
+
+const DATE_MODE_OPTIONS: DateModeOption[] = [
+  {
+    mode: 'submission_month',
+    title: 'Maksimal akhir bulan pengajuan',
+    badgeLabel: 'Maks. Bulan Pengajuan',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+    activeCardClass: 'border-amber-300 bg-amber-50/80',
+    radioClass: 'text-amber-600',
+    defaultTag: true,
+    description: 'Mulai hari ini sampai akhir bulan saat tiket diajukan (tidak bisa melewati bulan tersebut).',
+  },
+  {
+    mode: 'future_only',
+    title: 'Mulai hari ini - bebas bulan',
+    badgeLabel: 'Mulai Hari Ini • Bebas Bulan',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+    activeCardClass: 'border-sky-300 bg-sky-50/70',
+    radioClass: 'text-sky-600',
+    description: 'Pengaju bebas memilih bulan/tahun mendatang mulai hari ini (tanggal sebelum hari ini terkunci).',
+  },
+  {
+    mode: 'unrestricted',
+    title: 'Bebas semua tanggal (termasuk lampau)',
+    badgeLabel: 'Bebas Semua Tanggal',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    activeCardClass: 'border-emerald-300 bg-emerald-50/70',
+    radioClass: 'text-emerald-600',
+    description: 'Pilih jika pengaju bebas memilih tanggal lampau maupun mendatang tanpa batas hari ini.',
+  },
+];
+
+function DateModeBadge({ field, compact = false }: { field: FormField; compact?: boolean }) {
+  if (field.tipe_field !== 'tanggal') return null;
+
+  const mode = getDateFieldRangeMode(field);
+  const option = DATE_MODE_OPTIONS.find(item => item.mode === mode) ?? DATE_MODE_OPTIONS[0];
+  const sizeClass = compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-xs';
+
+  return (
+    <span className={`rounded border font-medium ${sizeClass} ${option.badgeClass}`}>
+      {option.badgeLabel}
+    </span>
+  );
 }
 
 function SortableField({ field, onEdit, onDelete }: { field: FormField, onEdit: (f: FormField) => void, onDelete: (id: number) => void }) {
@@ -94,17 +151,7 @@ function SortableField({ field, onEdit, onDelete }: { field: FormField, onEdit: 
  <span className="bg-blue-50 text-blue-700 px-2 py-0.5 rounded text-xs border border-blue-200">
  {field.tipe_field.replace('_', ' ')}
  </span>
- {field.tipe_field === 'tanggal' && (
- <span
-   className={`px-2 py-0.5 rounded text-xs border font-medium ${
-     isDateFieldRestrictedToSubmissionMonth(field)
-       ? 'bg-amber-50 text-amber-700 border-amber-200'
-       : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-   }`}
- >
-   {isDateFieldRestrictedToSubmissionMonth(field) ? 'Maks. Bulan Pengajuan' : 'Bebas Bulan'}
- </span>
- )}
+ <DateModeBadge field={field} />
  {field.tipe_field === 'tanggal' && field.extends_resolution_sla && (
  <span className="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded text-xs border border-indigo-200 font-medium">
    Perpanjang SLA
@@ -149,6 +196,7 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  wajib: false,
     extends_resolution_sla: false,
     restrict_to_submission_month: true,
+    allow_past_dates: false,
     // SAFETY: opsi represents string array options for select/radio/checkbox fields.
  opsi: [] as string[],
  // SAFETY: parent_field_id can be empty string initially before numeric selection or empty form state.
@@ -203,7 +251,10 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  tipe_field: field.tipe_field,
  wajib: field.wajib,
       extends_resolution_sla: !!field.extends_resolution_sla,
-      restrict_to_submission_month: field.tipe_field === 'tanggal' ? field.restrict_to_submission_month !== false : false,
+      allow_past_dates: field.tipe_field === 'tanggal' ? !!field.allow_past_dates : false,
+      restrict_to_submission_month: field.tipe_field === 'tanggal'
+        ? !field.allow_past_dates && field.restrict_to_submission_month !== false
+        : false,
       opsi: field.opsi || [],
  parent_field_id: field.parent_field_id || '',
  trigger_value: field.trigger_value || '',
@@ -254,12 +305,17 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  currentData.opsi = [];
  }
 
+ const isDateField = currentData.tipe_field === 'tanggal';
+ const allowPastDates = isDateField && !!currentData.allow_past_dates;
+ const restrictToSubmissionMonth = isDateField && !allowPastDates && currentData.restrict_to_submission_month !== false;
+
  // Parent parsing
  const payload = {
  ...currentData,
  parent_field_id: currentData.parent_field_id ? Number(currentData.parent_field_id) : null,
-      extends_resolution_sla: currentData.tipe_field === 'tanggal' && !!currentData.extends_resolution_sla,
-      restrict_to_submission_month: currentData.tipe_field === 'tanggal' && currentData.restrict_to_submission_month !== false,
+      extends_resolution_sla: isDateField && !!currentData.extends_resolution_sla,
+      restrict_to_submission_month: restrictToSubmissionMonth,
+      allow_past_dates: allowPastDates,
  };
 
  if (editMode && currentFieldId) {
@@ -312,17 +368,7 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  </div>
  <div className="text-xs text-gray-500 mt-1 flex flex-wrap items-center gap-1.5">
  <span>{child.tipe_field.replace('_', ' ')} • Pemicu: <strong>{child.trigger_value}</strong></span>
- {child.tipe_field === 'tanggal' && (
- <span
-   className={`px-1.5 py-0.5 rounded text-[10px] border font-medium ${
-     isDateFieldRestrictedToSubmissionMonth(child)
-       ? 'bg-amber-50 text-amber-700 border-amber-200'
-       : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-   }`}
- >
-   {isDateFieldRestrictedToSubmissionMonth(child) ? 'Maks. Bulan Pengajuan' : 'Bebas Bulan'}
- </span>
- )}
+ <DateModeBadge field={child} compact={true} />
  {child.tipe_field === 'tanggal' && child.extends_resolution_sla && (
  <span className="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded text-[10px] border border-indigo-200 font-medium">
    Perpanjang SLA
@@ -432,8 +478,11 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
      ...d,
      tipe_field: v,
      extends_resolution_sla: v === 'tanggal' ? d.extends_resolution_sla : false,
+     allow_past_dates: v === 'tanggal'
+       ? (d.tipe_field === 'tanggal' ? d.allow_past_dates : false)
+       : false,
      restrict_to_submission_month: v === 'tanggal'
-       ? (d.tipe_field === 'tanggal' ? d.restrict_to_submission_month : true)
+       ? (d.tipe_field === 'tanggal' ? (!d.allow_past_dates && d.restrict_to_submission_month) : true)
        : false,
    }));
  }}
@@ -456,59 +505,57 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
  <label htmlFor="wajib" className="text-sm font-medium cursor-pointer">Wajib Diisi (Required)</label>
  </div>
 
-              {data.tipe_field === 'tanggal' && (
+              {data.tipe_field === 'tanggal' && (() => {
+                const selectedMode = getDateFieldRangeMode(data);
+
+                const selectDateMode = (mode: DateFieldRangeMode) => {
+                  setData(d => ({
+                    ...d,
+                    restrict_to_submission_month: mode === 'submission_month',
+                    allow_past_dates: mode === 'unrestricted',
+                  }));
+                };
+
+                return (
                 <div className="space-y-3">
                   <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
-                    <p className="text-xs font-semibold text-slate-800">Batas Pilihan Bulan</p>
+                    <p className="text-xs font-semibold text-slate-800">Batas Pilihan Tanggal</p>
                     <div className="space-y-2">
-                      <label
-                        className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition-colors ${
-                          data.restrict_to_submission_month !== false
-                            ? 'border-amber-300 bg-amber-50/80'
-                            : 'border-slate-200 bg-white hover:bg-slate-50'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="restrict_to_submission_month"
-                          checked={data.restrict_to_submission_month !== false}
-                          onChange={() => setData('restrict_to_submission_month', true)}
-                          className="mt-0.5 text-amber-600"
-                        />
-                        <span className="space-y-0.5">
-                          <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                            <span>Maksimal akhir bulan pengajuan</span>
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                              Default
-                            </span>
-                          </span>
-                          <span className="block text-[11px] text-slate-600 leading-relaxed">
-                            Mulai hari ini sampai akhir bulan saat tiket diajukan (tidak bisa melewati bulan tersebut).
-                          </span>
-                        </span>
-                      </label>
+                      {DATE_MODE_OPTIONS.map(option => {
+                        const isSelected = selectedMode === option.mode;
 
-                      <label
-                        className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition-colors ${
-                          data.restrict_to_submission_month === false
-                            ? 'border-emerald-300 bg-emerald-50/70'
-                            : 'border-slate-200 bg-white hover:bg-slate-50'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="restrict_to_submission_month"
-                          checked={data.restrict_to_submission_month === false}
-                          onChange={() => setData('restrict_to_submission_month', false)}
-                          className="mt-0.5 text-emerald-600"
-                        />
-                        <span className="space-y-0.5">
-                          <span className="block text-xs font-semibold text-slate-900">Bebas pilih bulan</span>
-                          <span className="block text-[11px] text-slate-600 leading-relaxed">
-                            Pilih jika pengaju diperbolehkan memilih tanggal hingga bulan/tahun bebas.
-                          </span>
-                        </span>
-                      </label>
+                        return (
+                          <label
+                            key={option.mode}
+                            className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition-colors ${
+                              isSelected
+                                ? option.activeCardClass
+                                : 'border-slate-200 bg-white hover:bg-slate-50'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="date_range_mode"
+                              checked={isSelected}
+                              onChange={() => selectDateMode(option.mode)}
+                              className={`mt-0.5 ${option.radioClass}`}
+                            />
+                            <span className="space-y-0.5">
+                              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                                <span>{option.title}</span>
+                                {option.defaultTag && (
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                    Default
+                                  </span>
+                                )}
+                              </span>
+                              <span className="block text-[11px] text-slate-600 leading-relaxed">
+                                {option.description}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -531,7 +578,8 @@ export default function Builder({ subUnit, fields: initialFields, allFields, tip
                     {slaError && <div className="text-red-500 text-xs">{slaError}</div>}
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
  {tipeDenganOpsi.includes(data.tipe_field) && (
  <div>

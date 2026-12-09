@@ -1,11 +1,15 @@
 import type { FormField } from '@/types';
 
 export interface DateFieldBounds {
-  minDate: string;
+  minDate?: string;
   maxDate?: string;
-  minDateLabel: string;
+  minDateLabel?: string;
   maxDateLabel?: string;
 }
+
+export type DateFieldRangeMode = 'submission_month' | 'future_only' | 'unrestricted';
+
+type DateFieldRule = Pick<FormField, 'tipe_field' | 'restrict_to_submission_month' | 'allow_past_dates'>;
 
 type DateValueInput = string | number | boolean | string[] | File | File[] | null | undefined;
 
@@ -146,16 +150,36 @@ export function parseStrictDateInput(raw: string): string | null {
   return null;
 }
 
-export function isDateFieldRestrictedToSubmissionMonth(
-  field: Pick<FormField, 'tipe_field' | 'restrict_to_submission_month'>,
+export function isDateFieldPastAllowed(
+  field: Pick<FormField, 'tipe_field' | 'allow_past_dates'>,
 ): boolean {
-  return field.tipe_field === 'tanggal' && field.restrict_to_submission_month !== false;
+  return field.tipe_field === 'tanggal' && field.allow_past_dates === true;
+}
+
+export function isDateFieldRestrictedToSubmissionMonth(
+  field: DateFieldRule,
+): boolean {
+  return field.tipe_field === 'tanggal'
+    && !isDateFieldPastAllowed(field)
+    && field.restrict_to_submission_month !== false;
+}
+
+export function getDateFieldRangeMode(field: DateFieldRule): DateFieldRangeMode {
+  if (isDateFieldPastAllowed(field)) {
+    return 'unrestricted';
+  }
+
+  return isDateFieldRestrictedToSubmissionMonth(field) ? 'submission_month' : 'future_only';
 }
 
 export function getDateFieldBounds(
-  field: Pick<FormField, 'tipe_field' | 'restrict_to_submission_month'>,
+  field: DateFieldRule,
   referenceDate?: string | null,
 ): DateFieldBounds {
+  if (isDateFieldPastAllowed(field)) {
+    return {};
+  }
+
   const { year, month, day } = parseReferenceDay(referenceDate);
   const minDate = formatYmd(year, month, day);
   const minDateLabel = formatIndonesianDate(year, month, day);
@@ -178,7 +202,7 @@ export function getDateFieldBounds(
 }
 
 export function validateDateFieldValue(
-  field: Pick<FormField, 'label' | 'tipe_field' | 'restrict_to_submission_month'>,
+  field: Pick<FormField, 'label' | 'tipe_field' | 'restrict_to_submission_month' | 'allow_past_dates'>,
   value: DateValueInput,
   referenceDate?: string | null,
   isEdit = false,
@@ -209,7 +233,7 @@ export function validateDateFieldValue(
 
   const bounds = getDateFieldBounds(field, referenceDate);
 
-  if (normalized < bounds.minDate) {
+  if (bounds.minDate && normalized < bounds.minDate) {
     return isEdit
       ? `Tanggal pada field "${field.label}" tidak boleh sebelum tanggal pengajuan tiket (${bounds.minDateLabel}).`
       : `Tanggal pada field "${field.label}" tidak boleh sebelum hari ini (${bounds.minDateLabel}).`;

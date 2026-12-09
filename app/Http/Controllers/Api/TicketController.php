@@ -729,6 +729,7 @@ class TicketController extends Controller
                 'parentFieldId' => $field->parent_field_id,
                 'triggerValue' => $field->trigger_value,
                 'restrict_to_submission_month' => $field->isRestrictedToSubmissionMonth(),
+                'allow_past_dates' => $field->allowsPastDates(),
             ];
         });
 

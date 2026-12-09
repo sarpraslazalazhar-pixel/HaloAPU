@@ -2,7 +2,7 @@ import React, { useId, useState } from 'react';
 import { FormField } from '@/types';
 import { CheckCircle2, Edit2 } from 'lucide-react';
 import ImageEditorModal from './ImageEditorModal';
-import { getDateFieldBounds, isDateFieldRestrictedToSubmissionMonth, parseStrictDateInput } from '@/lib/dateFieldBounds';
+import { getDateFieldBounds, getDateFieldRangeMode, parseStrictDateInput } from '@/lib/dateFieldBounds';
 
 interface FieldRendererProps {
  field: FormField;
@@ -75,6 +75,7 @@ export default function FieldRenderer({
  );
  case 'tanggal': {
  const bounds = getDateFieldBounds(field, referenceDate);
+ const dateMode = getDateFieldRangeMode(field);
  const rawValue = value === null || value === undefined ? '' : String(value).trim();
  const rawInitial = initialValue === null || initialValue === undefined ? '' : String(initialValue).trim();
  const normalizedValue = rawValue !== '' ? parseStrictDateInput(rawValue) : null;
@@ -85,7 +86,7 @@ export default function FieldRenderer({
    && normalizedValue
    && normalizedInitial
    && normalizedValue === normalizedInitial
-   && (normalizedValue < bounds.minDate || (bounds.maxDate && normalizedValue > bounds.maxDate))
+   && ((bounds.minDate && normalizedValue < bounds.minDate) || (bounds.maxDate && normalizedValue > bounds.maxDate))
  );
 
  const effectiveMin = isUntouchedLegacy ? undefined : bounds.minDate;
@@ -110,9 +111,19 @@ export default function FieldRenderer({
  }}
  required={field.wajib}
  />
- {isDateFieldRestrictedToSubmissionMonth(field) && bounds.maxDateLabel && (
+ {dateMode === 'submission_month' && bounds.maxDateLabel && (
    <p className="text-xs text-amber-700">
      Batas pilihan: sampai akhir bulan pengajuan (maks. {bounds.maxDateLabel}).
+   </p>
+ )}
+ {dateMode === 'future_only' && bounds.minDateLabel && (
+   <p className="text-xs text-slate-600">
+     Batas pilihan: mulai {bounds.minDateLabel} (bebas pilih bulan).
+   </p>
+ )}
+ {dateMode === 'unrestricted' && (
+   <p className="text-xs text-emerald-700">
+     Bebas pilih semua tanggal (termasuk tanggal sebelum hari ini).
    </p>
  )}
  </div>

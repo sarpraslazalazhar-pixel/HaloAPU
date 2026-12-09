@@ -147,7 +147,7 @@ class FormFieldDateValidator
             ->timezone($timezone)
             ->startOfDay();
 
-        if ($parsedDay->lt($minDay)) {
+        if (! $field->allowsPastDates() && $parsedDay->lt($minDay)) {
             $minFormatted = self::formatIndonesianDate($minDay);
 
             return [

@@ -17,7 +17,7 @@ class FormField extends Model
     protected $fillable = [
         'sub_unit_id', 'label', 'tipe_field', 'wajib', 'opsi',
         'parent_field_id', 'trigger_value', 'urutan', 'extends_resolution_sla',
-        'restrict_to_submission_month',
+        'restrict_to_submission_month', 'allow_past_dates',
     ];
 
     protected $casts = [
@@ -29,6 +29,7 @@ class FormField extends Model
         'wajib'          => 'boolean',
         'extends_resolution_sla' => 'boolean',
         'restrict_to_submission_month' => 'boolean',
+        'allow_past_dates' => 'boolean',
     ];
 
     protected static function booted()
@@ -61,8 +62,15 @@ class FormField extends Model
         return in_array($this->tipe_field, ['upload_gambar', 'upload_file']);
     }
 
+    public function allowsPastDates(): bool
+    {
+        return $this->tipe_field === 'tanggal' && (bool) ($this->allow_past_dates ?? false);
+    }
+
     public function isRestrictedToSubmissionMonth(): bool
     {
-        return $this->tipe_field === 'tanggal' && ($this->restrict_to_submission_month ?? true);
+        return $this->tipe_field === 'tanggal'
+            && ! $this->allowsPastDates()
+            && ($this->restrict_to_submission_month ?? true);
     }
 }

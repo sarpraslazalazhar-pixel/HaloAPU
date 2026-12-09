@@ -71,6 +71,7 @@ class FormFieldController extends Controller
             'trigger_value' => 'nullable|string|max:255',
             'extends_resolution_sla' => 'nullable|boolean',
             'restrict_to_submission_month' => 'nullable|boolean',
+            'allow_past_dates' => 'nullable|boolean',
         ]);
 
         // Set urutan otomatis (terakhir)
@@ -102,6 +103,7 @@ class FormFieldController extends Controller
             'trigger_value' => 'nullable|string|max:255',
             'extends_resolution_sla' => 'nullable|boolean',
             'restrict_to_submission_month' => 'nullable|boolean',
+            'allow_past_dates' => 'nullable|boolean',
         ]);
 
         $validated = $this->normalizeSlaFlag($request, $validated, $formField->sub_unit_id, $formField);
@@ -184,11 +186,31 @@ class FormFieldController extends Controller
     }
 
     /**
-     * Normalisasi opsi batas pilihan bulan untuk field bertipe tanggal.
+     * Normalisasi opsi batas tanggal & bulan untuk field bertipe tanggal.
      */
     private function normalizeDateMonthFlag(Request $request, array $validated, ?FormField $existing = null): array
     {
         if (($validated['tipe_field'] ?? null) !== 'tanggal') {
+            $validated['restrict_to_submission_month'] = false;
+            $validated['allow_past_dates'] = false;
+
+            return $validated;
+        }
+
+        if ($request->has('allow_past_dates')) {
+            $allowPast = $request->boolean('allow_past_dates');
+        } elseif ($request->has('restrict_to_submission_month') && $request->boolean('restrict_to_submission_month')) {
+            // Explicit month restriction turns off unrestricted past dates when allow_past_dates is omitted.
+            $allowPast = false;
+        } elseif ($existing === null || $existing->tipe_field !== 'tanggal') {
+            $allowPast = false;
+        } else {
+            $allowPast = (bool) ($existing->allow_past_dates ?? false);
+        }
+
+        $validated['allow_past_dates'] = $allowPast;
+
+        if ($allowPast) {
             $validated['restrict_to_submission_month'] = false;
 
             return $validated;

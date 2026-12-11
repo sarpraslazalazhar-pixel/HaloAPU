@@ -13,6 +13,7 @@ import {
   TICKET_ATTACHMENT_ACCEPT,
   extractPastedFiles,
   fitEditedAttachment,
+  getFirstFieldError,
   hasDraggedFiles,
   validateTicketAttachments,
 } from '@/lib/localAttachment';
@@ -225,7 +226,10 @@ export function TicketChatBox({
 
     if (!data.catatan.trim() && data.general_attachments.length === 0) return;
 
+    setAttachmentWarning('');
+
     post(route(replyRoute, ticket.id), {
+      forceFormData: data.general_attachments.length > 0,
       preserveScroll: true,
       onSuccess: () => {
         reset();
@@ -344,6 +348,7 @@ export function TicketChatBox({
 
   const isClosed = ['solve', 'selesai', 'reject', 'dibatalkan'].includes(String(ticket.status || '').toLowerCase());
   const canAttachFiles = canReply && !isClosed && !processing;
+  const serverAttachmentError = getFirstFieldError(errors, 'general_attachments');
 
   useEffect(() => {
     dragDepthRef.current = 0;
@@ -412,7 +417,7 @@ export function TicketChatBox({
           </div>
           <p className="text-sm font-semibold text-sky-900">Lepas file atau gambar di sini</p>
           <p className="text-xs text-sky-700">
-            Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, PDF, DOC, DOCX, XLS, XLSX, CSV)
+            Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, WEBP, PDF, DOC, DOCX, XLS, XLSX, CSV)
           </p>
         </div>
       )}
@@ -817,6 +822,9 @@ export function TicketChatBox({
             )}
             {attachmentWarning && (
               <p role="status" className="text-red-500 text-[11px]">{attachmentWarning}</p>
+            )}
+            {serverAttachmentError && serverAttachmentError !== attachmentWarning && (
+              <p role="alert" className="text-red-500 text-[11px]">{serverAttachmentError}</p>
             )}
 
             <div className="flex items-end gap-2">

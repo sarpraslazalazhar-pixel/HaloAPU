@@ -137,6 +137,9 @@ class GetOperatorPerformanceTool implements AiToolInterface
                 'resolution_compliance' => $op['resolution_compliance'],
                 'avg_rating' => $op['avg_rating'],
                 'total_reviews' => (int) $op['total_reviews'],
+                'external_publications' => (int) ($op['external_publications'] ?? 0),
+                'external_berita' => (int) ($op['external_berita'] ?? 0),
+                'external_artikel' => (int) ($op['external_artikel'] ?? 0),
                 'queue_status' => [
                     'active_ticket' => $queue['active'],
                     'queued_count' => count($queue['queue']),
@@ -176,6 +179,7 @@ class GetOperatorPerformanceTool implements AiToolInterface
             'total_active' => (int) $operators->sum('active_tickets'),
             'total_solved' => (int) $operators->sum('solved_tickets'),
             'total_breaches' => (int) $operators->sum('resolution_breaches') + (int) $operators->sum('response_breaches'),
+            'total_external_publications' => (int) $operators->sum('external_publications'),
         ];
 
         $data = [
@@ -219,7 +223,6 @@ class GetOperatorPerformanceTool implements AiToolInterface
 
             foreach ($report['operators'] as $op) {
                 $opId = (int) $op['id'];
-                // Exclude operators who belong only to another unit unless they actually handled a ticket in this unit.
                 if (! in_array($opId, $allowedAdminIds, true) && (int) $op['total_tickets'] === 0) {
                     continue;
                 }

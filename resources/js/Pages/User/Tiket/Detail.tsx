@@ -15,6 +15,7 @@ import {
   TICKET_ATTACHMENT_ACCEPT,
   extractPastedFiles,
   fitEditedAttachment,
+  getFirstFieldError,
   hasDraggedFiles,
   validateTicketAttachments,
 } from '@/lib/localAttachment';
@@ -52,6 +53,8 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
  const { data: replyData, setData: setReplyData, post: postReply, processing: processingReply, errors: errorsReply, reset: resetReply } = useForm({ catatan: '', general_attachments: [] as File[], _method: 'post' });
  // SAFETY: general_attachments holds uploaded File instances for revision submissions.
  const { data: revData, setData: setRevData, post: postRev, processing: processingRev, errors: errorsRev, reset: resetRev } = useForm({ catatan: '', general_attachments: [] as File[], _method: 'post' });
+ const revAttachmentError = getFirstFieldError(errorsRev, 'general_attachments');
+ const replyAttachmentError = getFirstFieldError(errorsReply, 'general_attachments');
  const [showRevForm, setShowRevForm] = useState(false);
  const [showConfirm, setShowConfirm] = useState(false);
  const [showFinishBookingConfirm, setShowFinishBookingConfirm] = useState(false);
@@ -483,7 +486,7 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                        {revData.general_attachments.length}/{MAX_TICKET_ATTACHMENTS} berkas dipilih
                      </span>
                    </div>
-                   <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, PDF, DOC, DOCX, XLS, XLSX, CSV).</p>
+                   <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, WEBP, PDF, DOC, DOCX, XLS, XLSX, CSV).</p>
                    {(() => {
                      const isLimitReached = revData.general_attachments.length >= MAX_TICKET_ATTACHMENTS;
                      const isDraggingRev = draggingDropzone === 'rev';
@@ -521,7 +524,7 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                        </label>
                      );
                    })()}
-                   {errorsRev.general_attachments && <p className="text-red-500 text-sm">{errorsRev.general_attachments}</p>}
+                   {revAttachmentError && <p className="text-red-500 text-sm">{revAttachmentError}</p>}
                    {renderAttachments('rev')}
                  </div>
                  <div className="flex justify-end gap-2">
@@ -763,7 +766,7 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                            {replyData.general_attachments.length}/{MAX_TICKET_ATTACHMENTS} berkas dipilih
                          </span>
                        </div>
-                       <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, PDF, DOC, DOCX, XLS, XLSX, CSV).</p>
+                       <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, WEBP, PDF, DOC, DOCX, XLS, XLSX, CSV).</p>
                        {(() => {
                          const isLimitReached = replyData.general_attachments.length >= MAX_TICKET_ATTACHMENTS;
                          const isDraggingReply = draggingDropzone === 'reply';
@@ -801,7 +804,7 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                            </label>
                          );
                        })()}
-                       {errorsReply.general_attachments && <p className="text-red-500 text-sm">{errorsReply.general_attachments}</p>}
+                       {replyAttachmentError && <p className="text-red-500 text-sm">{replyAttachmentError}</p>}
                        {renderAttachments('reply')}
                      </div>
                      <Button type="submit" disabled={processingReply}>Kirim Balasan</Button>

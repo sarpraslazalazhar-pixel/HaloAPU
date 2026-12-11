@@ -1,10 +1,11 @@
 import * as echarts from 'echarts/core';
-import { BarChart, LineChart, PieChart } from 'echarts/charts';
+import { BarChart, LineChart, PieChart, RadarChart } from 'echarts/charts';
 import {
     TitleComponent,
     TooltipComponent,
     GridComponent,
     LegendComponent,
+    RadarComponent,
     DatasetComponent,
     TransformComponent,
 } from 'echarts/components';
@@ -16,10 +17,12 @@ echarts.use([
     BarChart,
     LineChart,
     PieChart,
+    RadarChart,
     TitleComponent,
     TooltipComponent,
     GridComponent,
     LegendComponent,
+    RadarComponent,
     DatasetComponent,
     TransformComponent,
     LabelLayout,

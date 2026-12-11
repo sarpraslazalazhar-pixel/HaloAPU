@@ -344,4 +344,71 @@ class AdminTicketCsatTest extends TestCase
                 ->where('csats.data.0.admin.name', 'Admin Pemohon')
             );
     }
+
+    public function test_api_tickets_dashboard_and_pending_ratings_reflect_csat_state_accurately(): void
+    {
+        $user = User::factory()->create();
+
+        // Tiket dengan casing campuran ('Selesai' / 'SOLVE') sebelum dirating
+        $ticketSelesai = Ticket::create([
+            'user_id' => $user->id,
+            'unit_id' => $this->unit->id,
+            'sub_unit_id' => $this->subUnit->id,
+            'form_data' => ['Keluhan' => 'Layar berkedip'],
+            'status' => 'Selesai',
+        ]);
+
+        $ticketSolveUpper = Ticket::create([
+            'user_id' => $user->id,
+            'unit_id' => $this->unit->id,
+            'sub_unit_id' => $this->subUnit->id,
+            'form_data' => ['Keluhan' => 'Mouse macet'],
+            'status' => 'SOLVE',
+        ]);
+
+        Sanctum::actingAs($user, ['*']);
+
+        // Sebelum dirating: kedua tiket muncul di pending (termasuk casing campuran)
+        // dan list tiket / dashboard memiliki csat = null
+        $pendingBefore = $this->getJson('/api/ratings/pending')->assertOk();
+        $pendingIdsBefore = collect($pendingBefore->json('data'))->pluck('id')->all();
+        $this->assertContains((string) $ticketSelesai->id, $pendingIdsBefore);
+        $this->assertContains((string) $ticketSolveUpper->id, $pendingIdsBefore);
+
+        $ticketsBefore = $this->getJson('/api/tickets')->assertOk();
+        foreach ($ticketsBefore->json('data') as $row) {
+            $this->assertNull($row['csat']);
+        }
+
+        $dashboardBefore = $this->getJson('/api/dashboard')->assertOk();
+        foreach ($dashboardBefore->json('data.recentTickets') as $row) {
+            $this->assertNull($row['csat']);
+        }
+
+        // User memberi rating tiket pertama (pakai format ber-strip)
+        $this->postJson("/api/tickets/{$ticketSelesai->formatted_id}/rate", [
+            'rating' => 5,
+            'komentar' => 'Selesai dan mantap',
+        ])->assertCreated();
+
+        // Tiket pertama langsung hilang dari /api/ratings/pending, tiket kedua tetap ada
+        $pendingAfter = $this->getJson('/api/ratings/pending')->assertOk();
+        $pendingIdsAfter = collect($pendingAfter->json('data'))->pluck('id')->all();
+        $this->assertNotContains((string) $ticketSelesai->id, $pendingIdsAfter);
+        $this->assertContains((string) $ticketSolveUpper->id, $pendingIdsAfter);
+
+        // /api/tickets dan /api/dashboard memuat csat untuk tiket yang sudah dirating
+        $ticketsAfter = $this->getJson('/api/tickets')->assertOk();
+        $ratedRow = collect($ticketsAfter->json('data'))
+            ->firstWhere('id', $ticketSelesai->formatted_id);
+        $this->assertNotNull($ratedRow);
+        $this->assertSame(5, $ratedRow['csat']['rating']);
+        $this->assertSame('Selesai dan mantap', $ratedRow['csat']['comment']);
+
+        $dashboardAfter = $this->getJson('/api/dashboard')->assertOk();
+        $dashRatedRow = collect($dashboardAfter->json('data.recentTickets'))
+            ->firstWhere('id', $ticketSelesai->formatted_id);
+        $this->assertNotNull($dashRatedRow);
+        $this->assertSame(5, $dashRatedRow['csat']['rating']);
+    }
 }

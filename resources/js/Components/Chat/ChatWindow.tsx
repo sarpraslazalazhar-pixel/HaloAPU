@@ -50,8 +50,10 @@ import type { TicketRoomSummary } from './ConversationList';
 import { useChatSound } from '@/hooks/useChatSound';
 import { subscribe, type ChatEvents } from '@/lib/realtime';
 import {
+  type AxiosErrorPayload,
   LocalAttachmentImage,
   MAX_ATTACHMENT_BYTES,
+  extractAxiosErrorMessage,
   extractPastedFiles,
   hasDraggedFiles,
 } from '@/lib/localAttachment';
@@ -696,8 +698,9 @@ export function ChatWindow({
       setSelectedFile(null);
       setReplyingTo(null);
       setShowEmojiPicker(false);
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Gagal mengirim pesan. Periksa koneksi.');
+    } catch (err: unknown) {
+      const payload = axios.isAxiosError<AxiosErrorPayload>(err) ? err.response?.data : undefined;
+      toast.error(extractAxiosErrorMessage(payload, 'Gagal mengirim pesan. Periksa koneksi.'));
     } finally {
       setIsSending(false);
     }

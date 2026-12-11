@@ -18,6 +18,7 @@ use App\Services\EquipmentLoanService;
 use App\Services\SparcIntegrationService;
 use App\Services\TicketChatBridgeService;
 use App\Services\TicketWorkQueue;
+use App\Support\UploadValidation;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -426,8 +427,8 @@ class TicketHistoryController extends Controller
         $request->validate([
             'catatan' => 'required_without:general_attachments|nullable|string|max:1000',
             'general_attachments' => 'nullable|array|max:3',
-            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+        ], UploadValidation::messages('general_attachments.*', 3, 3));
 
         $storedPaths = [];
 
@@ -607,8 +608,8 @@ class TicketHistoryController extends Controller
         $request->validate([
             'catatan' => 'required|string|max:1000',
             'general_attachments' => 'nullable|array|max:3',
-            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+        ], UploadValidation::messages('general_attachments.*', 3, 3));
 
         try {
             $ticket = TicketWorkQueue::mutate($ticket, null, function (Ticket $locked, Carbon $at) use ($request, $maxRevisions) {
@@ -682,7 +683,7 @@ class TicketHistoryController extends Controller
             'catatan_pengajuan_kembali' => 'nullable|string|max:1000',
             'lampiran' => 'nullable|array|max:3',
             'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+        ], UploadValidation::messages('lampiran.*', 3, 3));
 
         $files = $request->file('lampiran', []);
         $files = is_array($files) ? $files : ($files ? [$files] : []);

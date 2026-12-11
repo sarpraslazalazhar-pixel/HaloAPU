@@ -69,6 +69,7 @@ class LaporanKinerjaOperatorExport implements FromCollection, WithMapping, WithH
             'Pelanggaran SLA',
             'Rating CSAT',
             'Total Ulasan',
+            'Publikasi Web',
         ];
     }
 
@@ -94,6 +95,7 @@ class LaporanKinerjaOperatorExport implements FromCollection, WithMapping, WithH
             $operator['resolution_breaches'],
             $operator['avg_rating'] !== null ? $operator['avg_rating'] : '-',
             $operator['total_reviews'],
+            $operator['external_publications'] ?? 0,
         ];
     }
 
@@ -114,6 +116,7 @@ class LaporanKinerjaOperatorExport implements FromCollection, WithMapping, WithH
             'L' => 14,  // Pelanggaran
             'M' => 12,  // Rating
             'N' => 12,  // Ulasan
+            'O' => 14,  // Publikasi Web
         ];
     }
 
@@ -132,7 +135,7 @@ class LaporanKinerjaOperatorExport implements FromCollection, WithMapping, WithH
                 $summary = $report['summary'];
                 $normalizedFilters = $report['filters'];
 
-                $lastCol = 'N';
+                $lastCol = 'O';
                 $headerRow = self::HEADER_ROW;
                 $dataStartRow = $headerRow + 1;
                 $totalDataRows = $this->rowNumber;
@@ -204,7 +207,7 @@ class LaporanKinerjaOperatorExport implements FromCollection, WithMapping, WithH
                     $sheet->getStyle("A{$dataStartRow}:A{$lastDataRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
                     // Numbers right-aligned
-                    foreach (['G', 'H', 'I', 'J', 'L', 'N'] as $col) {
+                    foreach (['G', 'H', 'I', 'J', 'L', 'N', 'O'] as $col) {
                         $sheet->getStyle("{$col}{$dataStartRow}:{$col}{$lastDataRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                     }
 
@@ -247,6 +250,7 @@ class LaporanKinerjaOperatorExport implements FromCollection, WithMapping, WithH
                 $sheet->setCellValue("L{$totalRow}", $summary['totalResolutionBreaches']);
                 $sheet->setCellValue("M{$totalRow}", $summary['overallAvgRating'] > 0 ? $summary['overallAvgRating'] : '-');
                 $sheet->setCellValue("N{$totalRow}", $summary['totalReviews']);
+                $sheet->setCellValue("O{$totalRow}", $summary['totalExternalPublications'] ?? 0);
 
                 $sheet->getStyle("A{$totalRow}:{$lastCol}{$totalRow}")->applyFromArray([
                     'font' => ['bold' => true, 'size' => 10],
@@ -257,7 +261,7 @@ class LaporanKinerjaOperatorExport implements FromCollection, WithMapping, WithH
                     ],
                 ]);
 
-                foreach (['G', 'H', 'I', 'J', 'L', 'N'] as $col) {
+                foreach (['G', 'H', 'I', 'J', 'L', 'N', 'O'] as $col) {
                     $sheet->getStyle("{$col}{$totalRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                 }
                 foreach (['K', 'M'] as $col) {

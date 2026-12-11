@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\ChatInboxService;
 use App\Services\DocumentContentService;
 use App\Services\TicketChatBridgeService;
+use App\Support\UploadValidation;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -249,10 +250,7 @@ class ChatController extends Controller
             'ticket_id' => 'nullable|exists:tickets,id',
             'reply_to_message_id' => 'nullable|exists:messages,id',
             'attachment' => 'nullable|file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,zip|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt,zip',
-        ], [
-            'attachment.max' => 'Ukuran file lampiran maksimal 3 MB.',
-            'attachment.mimes' => 'Format file lampiran tidak diizinkan.',
-        ]);
+        ], UploadValidation::messages('attachment', 3));
 
         if (empty($request->body) && ! $request->hasFile('attachment')) {
             return response()->json(['error' => 'Pesan tidak boleh kosong.'], 422);

@@ -128,3 +128,18 @@ tabel referensi (`admins`, `users`, `form_fields`, `sub_units`, ...).
 | Pengingat & pelanggaran SLA | `sla:check` tiap menit | sama, lewat cron |
 
 Tidak ada fitur yang hilang, hanya jeda pembaruan beberapa detik.
+
+## 5. Batas ukuran unggahan PHP (`upload_max_filesize` & `post_max_size`)
+
+Aplikasi membatasi lampiran tiket dan chat maksimal **3 MB per file** (hingga 3 file per balasan) dan avatar/aset tertentu **5 MB**.
+Secara default, banyak hosting cPanel memakai `upload_max_filesize = 2M` dan `post_max_size = 8M`, sehingga unggahan di atas 2 MB (misalnya 2,91 MB) ditolak PHP sebelum diproses Laravel.
+
+Repo ini sudah menyertakan `public/.user.ini`, `.user.ini`, dan konfigurasi aman di `public/.htaccess`:
+
+```ini
+upload_max_filesize = 10M
+post_max_size = 20M
+max_file_uploads = 20
+```
+
+Jika hosting mengabaikan `.user.ini` (misalnya sebagian konfigurasi PHP-FPM/CageFS), atur nilai yang sama secara manual melalui **cPanel → MultiPHP INI Editor** (atau **Select PHP Version → Options**).

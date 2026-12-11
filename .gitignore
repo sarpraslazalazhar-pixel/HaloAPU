@@ -29,6 +29,9 @@ Thumbs.db
 Mobile App Flutter/
 Doc/.obsidian/
 Doc/tmp_out.zip
+.agents
+.claude
+build.zip
 
 # Debug & AI artifacts
 .agents/

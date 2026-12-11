@@ -29,6 +29,7 @@ use App\Services\TicketFormEditor;
 use App\Services\TicketSlaSchedule;
 use App\Services\TicketStatusService;
 use App\Services\TicketWorkQueue;
+use App\Support\UploadValidation;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -442,10 +443,13 @@ class TicketController extends Controller
             'form_data' => 'required|array',
             'attachments' => 'nullable|array',
             'attachments.*' => 'nullable|array|max:3',
-            'attachments.*.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
+            'attachments.*.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
             'general_attachments' => 'nullable|array|max:3',
-            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+        ], array_merge(
+            UploadValidation::messages('attachments.*.*', 3, 3),
+            UploadValidation::messages('general_attachments.*', 3, 3)
+        ));
 
         $formData = (array) $request->form_data;
         $formFields = FormField::where('sub_unit_id', $request->sub_unit_id)->get();
@@ -1124,7 +1128,10 @@ class TicketController extends Controller
             'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
             'attachments' => 'nullable|array|max:3',
             'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+        ], array_merge(
+            UploadValidation::messages('lampiran.*', 3, 3),
+            UploadValidation::messages('attachments.*', 3, 3)
+        ));
 
         $files = $request->file('lampiran');
         if (empty($files)) {
@@ -1159,7 +1166,7 @@ class TicketController extends Controller
             'catatan_pengajuan_kembali' => 'nullable|string|max:1000',
             'lampiran' => 'nullable|array|max:3',
             'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+        ], UploadValidation::messages('lampiran.*', 3, 3));
 
         $files = $request->file('lampiran', []);
         $files = is_array($files) ? $files : ($files ? [$files] : []);
@@ -1246,7 +1253,10 @@ class TicketController extends Controller
             'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
             'attachments' => 'nullable|array|max:3',
             'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+        ], array_merge(
+            UploadValidation::messages('lampiran.*', 3, 3),
+            UploadValidation::messages('attachments.*', 3, 3)
+        ));
 
         $files = $request->file('lampiran');
         if (empty($files)) {
@@ -1283,8 +1293,8 @@ class TicketController extends Controller
         $request->validate([
             'catatan' => 'required_without:general_attachments|nullable|string|max:1000',
             'general_attachments' => 'nullable|array|max:3',
-            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+        ], UploadValidation::messages('general_attachments.*', 3, 3));
 
         $storedPaths = [];
 

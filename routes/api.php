@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ExternalPublicationApiController;
 use App\Http\Controllers\Api\AppVersionController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChatController;
@@ -101,6 +102,19 @@ Route::middleware(['auth:sanctum', EnsureUserAccountActive::class.':api'])->grou
     Route::post('/admin/admins/{id}/reset-device', [AuthController::class, 'resetAdminDevice']);
     Route::get('/admin/settings/device-lock', [AuthController::class, 'getDeviceLockSetting']);
     Route::post('/admin/settings/device-lock', [AuthController::class, 'toggleDeviceLockSetting']);
+
+    // External Publications & Author KPI
+    Route::prefix('external-publications')->group(function () {
+        Route::get('/', [ExternalPublicationApiController::class, 'index']);
+        Route::get('/kpi', [ExternalPublicationApiController::class, 'kpi']);
+        Route::get('/live', [ExternalPublicationApiController::class, 'live']);
+        Route::post('/sync', [ExternalPublicationApiController::class, 'sync']);
+        Route::post('/items', [ExternalPublicationApiController::class, 'storeItem']);
+        Route::delete('/items/{externalPublication}', [ExternalPublicationApiController::class, 'destroyItem'])->whereNumber('externalPublication');
+        Route::get('/aliases', [ExternalPublicationApiController::class, 'aliasesIndex']);
+        Route::post('/aliases', [ExternalPublicationApiController::class, 'storeAlias']);
+        Route::delete('/aliases/{alias}', [ExternalPublicationApiController::class, 'destroyAlias']);
+    });
 });
 
 // =====================================================================

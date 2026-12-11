@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Csat;
 use App\Models\Ticket;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CsatApiController extends Controller
 {
@@ -28,7 +29,7 @@ class CsatApiController extends Controller
         $isAdmin = $user instanceof \App\Models\Admin;
         $isOwner = $isAdmin
             ? $ticket->isSubmittedBy($user)
-            : ((int) $ticket->user_id === (int) $user->id);
+            : $ticket->isOwnedByUser($user);
 
         if (! $isOwner) {
             return response()->json(['message' => 'Akses ditolak'], 403);
@@ -157,14 +158,20 @@ class CsatApiController extends Controller
 
         if ($user instanceof \App\Models\Admin) {
             $pendingTickets = Ticket::submittedBy($user)
-                ->whereIn('status', ['solve', 'selesai'])
+                ->whereIn(DB::raw('LOWER(status)'), ['solve', 'selesai'])
                 ->whereDoesntHave('csat')
                 ->with('subUnit:id,nama_layanan')
                 ->latest()
                 ->get();
         } else {
-            $pendingTickets = Ticket::where('user_id', $user->id)
-                ->whereIn('status', ['solve', 'selesai'])
+            $matchedAdminIds = Ticket::matchedAdminIdsForUser($user);
+            $pendingTickets = Ticket::where(function ($q) use ($user, $matchedAdminIds) {
+                $q->where('user_id', $user->id);
+                if (! empty($matchedAdminIds)) {
+                    $q->orWhereIn('created_by_admin_id', $matchedAdminIds);
+                }
+            })
+                ->whereIn(DB::raw('LOWER(status)'), ['solve', 'selesai'])
                 ->whereDoesntHave('csat')
                 ->with('subUnit:id,nama_layanan')
                 ->latest()

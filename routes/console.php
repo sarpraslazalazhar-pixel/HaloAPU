@@ -12,3 +12,4 @@ Schedule::command('tickets:auto-solve')->hourly();
 Schedule::command('pulse:check --once')->everyMinute();
 Schedule::command('ai:briefing --period=daily')->weekdays()->at('08:05')->withoutOverlapping(10);
 Schedule::command('ai:briefing --period=weekly')->weeklyOn(1, '08:15')->withoutOverlapping(10);
+Schedule::command('publications:sync-external')->hourly()->withoutOverlapping(15);

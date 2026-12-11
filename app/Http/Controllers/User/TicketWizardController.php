@@ -17,6 +17,7 @@ use App\Services\FormFieldDateValidator;
 use App\Services\SlaCalculator;
 use App\Services\SparcIntegrationService;
 use App\Services\TicketSlaSchedule;
+use App\Support\UploadValidation;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -52,10 +53,13 @@ class TicketWizardController extends Controller
             'form_data' => 'required|array',
             'attachments' => 'nullable|array',
             'attachments.*' => 'nullable|array|max:3',
-            'attachments.*.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt', // max 3MB per file
+            'attachments.*.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt', // max 3MB per file
             'general_attachments' => 'nullable|array|max:3',
-            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+        ], array_merge(
+            UploadValidation::messages('attachments.*.*', 3, 3),
+            UploadValidation::messages('general_attachments.*', 3, 3)
+        ));
 
         // Validasi form_data berdasarkan form_fields yang wajib (hanya yg visible)
         $formData = (array) $request->form_data;

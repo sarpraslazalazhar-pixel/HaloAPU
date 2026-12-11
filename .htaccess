@@ -2,7 +2,7 @@
     RewriteEngine On
 
     # Block access to hidden files and sensitive directories
-    RewriteRule ^(\.env|\.git|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml) - [F,L,NC]
+    RewriteRule ^(\.env|\.git|\.user\.ini|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml) - [F,L,NC]
 
     # Rewrite all traffic to /public
     RewriteCond %{REQUEST_URI} !^/public/

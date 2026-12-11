@@ -1,0 +1,1 @@
+import"./rolldown-runtime-DAXXjFlN.js";import{Jr as e,ri as t}from"./vendor-react-BbgRHeU8.js";import{t as n}from"./DzikirView-Cge7MySN.js";import{t as r}from"./UserLayout-D9YW-A6D.js";t();var i=e();function a(){return(0,i.jsx)(r,{title:`Dzikir Pagi & Petang`,children:(0,i.jsx)(n,{basePath:`/ibadah`})})}export{a as default};

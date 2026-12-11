@@ -16,14 +16,67 @@ export const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 
 export const MAX_TICKET_ATTACHMENTS = 3;
 
-export const TICKET_ATTACHMENT_ACCEPT = '.jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.csv';
+export const TICKET_ATTACHMENT_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.csv';
 
-export const TICKET_ATTACHMENT_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv']);
+export const TICKET_ATTACHMENT_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv']);
 
 export interface TicketAttachmentValidationResult {
   nextFiles: File[];
   addedCount: number;
   warning: string;
+}
+
+export function getFirstFieldError(
+  errors: Record<string, string | undefined>,
+  prefix: string
+): string | undefined {
+  if (errors[prefix]) return errors[prefix];
+
+  const dottedPrefix = `${prefix}.`;
+  const matchedKey = Object.keys(errors).find((key) => key.startsWith(dottedPrefix) && Boolean(errors[key]));
+
+  return matchedKey ? errors[matchedKey] : undefined;
+}
+
+export interface AxiosErrorPayload {
+  error?: string;
+  message?: string;
+  errors?: Record<string, string | string[]>;
+}
+
+function firstValidationText(entry: string | string[] | undefined): string | undefined {
+  const candidate = Array.isArray(entry) ? entry[0] : entry;
+
+  return candidate && candidate.trim() ? candidate : undefined;
+}
+
+export function extractAxiosErrorMessage(
+  payload: AxiosErrorPayload | undefined,
+  fallback: string
+): string {
+  if (!payload) return fallback;
+
+  if (payload.errors) {
+    const attachmentError = firstValidationText(payload.errors.attachment);
+
+    if (attachmentError) return attachmentError;
+
+    for (const value of Object.values(payload.errors)) {
+      const first = firstValidationText(value);
+
+      if (first) return first;
+    }
+  }
+
+  if (payload.error && payload.error.trim()) {
+    return payload.error;
+  }
+
+  if (payload.message && payload.message.trim()) {
+    return payload.message;
+  }
+
+  return fallback;
 }
 
 export function hasDraggedFiles(dataTransfer: DataTransfer | null | undefined): boolean {

@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\BulkTicketController;
 use App\Http\Controllers\Admin\CsatController as AdminCsatController;
 use App\Http\Controllers\Admin\DeviceLockConfigController;
 use App\Http\Controllers\Admin\DivisiController;
+use App\Http\Controllers\Admin\ExternalPublicationApiController;
 use App\Http\Controllers\Admin\FormFieldController;
 use App\Http\Controllers\Admin\JabatanController;
 use App\Http\Controllers\Admin\LaporanOperatorController;
@@ -243,9 +244,23 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('/laporan/tiket/export-pdf', [LaporanTiketController::class, 'exportPdf'])->name('laporan.tiket.export-pdf');
             Route::get('/laporan/tiket/export', [LaporanTiketController::class, 'export'])->name('laporan.tiket.export');
             Route::get('/laporan/kinerja-operator', [LaporanOperatorController::class, 'index'])->name('laporan.operator');
-            Route::get('/laporan/kinerja-operator/{admin}/ulasan', [LaporanOperatorController::class, 'ulasan'])->name('laporan.operator.ulasan');
             Route::get('/laporan/kinerja-operator/export', [LaporanOperatorController::class, 'export'])->name('laporan.operator.export');
             Route::get('/laporan/kinerja-operator/export-pdf', [LaporanOperatorController::class, 'exportPdf'])->name('laporan.operator.export-pdf');
+            Route::get('/laporan/kinerja-operator/{admin}', [LaporanOperatorController::class, 'show'])->whereNumber('admin')->name('laporan.operator.show');
+            Route::get('/laporan/kinerja-operator/{admin}/export-pdf', [LaporanOperatorController::class, 'exportDetailPdf'])->whereNumber('admin')->name('laporan.operator.detail-pdf');
+            Route::get('/laporan/kinerja-operator/{admin}/ulasan', [LaporanOperatorController::class, 'ulasan'])->whereNumber('admin')->name('laporan.operator.ulasan');
+
+            Route::prefix('api/publikasi-eksternal')->name('api.external-publications.')->group(function () {
+                Route::get('/', [ExternalPublicationApiController::class, 'index'])->name('index');
+                Route::get('/kpi', [ExternalPublicationApiController::class, 'kpi'])->name('kpi');
+                Route::get('/live', [ExternalPublicationApiController::class, 'live'])->name('live');
+                Route::post('/sync', [ExternalPublicationApiController::class, 'sync'])->name('sync');
+                Route::post('/items', [ExternalPublicationApiController::class, 'storeItem'])->name('items.store');
+                Route::delete('/items/{externalPublication}', [ExternalPublicationApiController::class, 'destroyItem'])->whereNumber('externalPublication')->name('items.destroy');
+                Route::get('/aliases', [ExternalPublicationApiController::class, 'aliasesIndex'])->name('aliases.index');
+                Route::post('/aliases', [ExternalPublicationApiController::class, 'storeAlias'])->name('aliases.store');
+                Route::delete('/aliases/{alias}', [ExternalPublicationApiController::class, 'destroyAlias'])->name('aliases.destroy');
+            });
         });
 
         // Monitor Admin

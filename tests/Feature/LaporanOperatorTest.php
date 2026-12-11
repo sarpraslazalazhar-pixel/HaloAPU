@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Exports\LaporanKinerjaOperatorExport;
 use App\Models\Admin;
 use App\Models\Csat;
+use App\Models\ExternalPublication;
 use App\Models\SubUnit;
 use App\Models\Ticket;
 use App\Models\TicketLog;
@@ -270,13 +271,13 @@ class LaporanOperatorTest extends TestCase
         $this->assertNotSame('0.0"%"', $sheet->getStyle('K8')->getNumberFormat()->getFormatCode());
     }
 
-    public function test_assigned_to_a_solved_by_b_and_multiple_solves_credits_latest_resolver(): void
+    public function test_assigned_ticket_solved_by_other_admin_credits_assigned_operator_across_metrics_and_ulasan(): void
     {
         $opA = $this->createOperator('Operator A', 'op_a');
         $opB = $this->createOperator('Operator B', 'op_b');
         $opC = $this->createOperator('Operator C', 'op_c');
 
-        // Ticket 1: assigned to A, solved by B, rated by user -> status becomes 'Selesai' (capital S)
+        // Ticket 1: assigned to A, solved by B, rated by user -> status becomes 'Selesai' (capital S), credited to A
         $ticket1 = $this->createTicket([
             'status' => 'Selesai',
             'assigned_admin_id' => $opA->id,
@@ -299,7 +300,7 @@ class LaporanOperatorTest extends TestCase
             'komentar' => 'Baik',
         ]);
 
-        // Ticket 2: assigned to A, first solved by B, reopened, then finally solved by C -> latest resolver C wins
+        // Ticket 2: assigned to A, first solved by B, reopened, then finally solved by C -> still credited to A
         $ticket2 = $this->createTicket([
             'status' => 'solve',
             'assigned_admin_id' => $opA->id,
@@ -328,37 +329,136 @@ class LaporanOperatorTest extends TestCase
             'is_resolution_breached' => false,
         ]);
 
+        // Ticket 3: assigned to A, reassigned to B, then solved by C -> credited to last assigned operator B
+        $ticket3 = $this->createTicket([
+            'status' => 'on_proses',
+            'assigned_admin_id' => $opA->id,
+        ]);
+        $ticket3->update([
+            'assigned_admin_id' => $opB->id,
+            'status' => 'solve',
+        ]);
+        TicketLog::create([
+            'ticket_id' => $ticket3->id,
+            'admin_id' => $opC->id,
+            'aksi' => 'solve',
+            'catatan' => 'Solve oleh C setelah dialihkan ke B',
+        ]);
+        TicketSlaTracking::create([
+            'ticket_id' => $ticket3->id,
+            'resolved_at' => now(),
+            'is_resolution_breached' => false,
+        ]);
+
         $this->actingAs($this->viewer, 'admin')
             ->get(route('admin.laporan.operator'))
             ->assertOk()
             ->assertInertia(function (Assert $page) use ($opA, $opB, $opC) {
                 $operators = collect($page->toArray()['props']['operators'])->keyBy('id');
 
-                $this->assertSame(0, $operators[$opA->id]['solved_tickets']);
-                $this->assertSame(0, $operators[$opA->id]['total_tickets']);
-                $this->assertNull($operators[$opA->id]['resolution_compliance']);
+                $this->assertSame(2, $operators[$opA->id]['solved_tickets']);
+                $this->assertSame(2, $operators[$opA->id]['total_tickets']);
+                $this->assertSame(1, $operators[$opA->id]['resolution_breaches']);
+                $this->assertEquals(50.0, $operators[$opA->id]['resolution_compliance']);
+                $this->assertEquals(4.0, $operators[$opA->id]['avg_rating']);
+                $this->assertSame(1, $operators[$opA->id]['total_reviews']);
 
                 $this->assertSame(1, $operators[$opB->id]['solved_tickets']);
-                $this->assertSame(1, $operators[$opB->id]['resolution_breaches']);
-                $this->assertEquals(0.0, $operators[$opB->id]['resolution_compliance']);
-                $this->assertEquals(4.0, $operators[$opB->id]['avg_rating']);
-                $this->assertSame(1, $operators[$opB->id]['total_reviews']);
+                $this->assertSame(1, $operators[$opB->id]['total_tickets']);
+                $this->assertSame(0, $operators[$opB->id]['resolution_breaches']);
+                $this->assertEquals(100.0, $operators[$opB->id]['resolution_compliance']);
+                $this->assertNull($operators[$opB->id]['avg_rating']);
+                $this->assertSame(0, $operators[$opB->id]['total_reviews']);
 
-                $this->assertSame(1, $operators[$opC->id]['solved_tickets']);
-                $this->assertSame(0, $operators[$opC->id]['resolution_breaches']);
-                $this->assertEquals(100.0, $operators[$opC->id]['resolution_compliance']);
+                $this->assertSame(0, $operators[$opC->id]['solved_tickets']);
+                $this->assertSame(0, $operators[$opC->id]['total_tickets']);
+                $this->assertNull($operators[$opC->id]['resolution_compliance']);
                 $this->assertNull($operators[$opC->id]['avg_rating']);
             });
 
-        // Ulasan goes to B (resolver of ticket1), NOT A (assigned_admin_id)
+        // Ulasan goes to A (assigned_admin_id of ticket1), NOT B or C
         $this->actingAs($this->viewer, 'admin')
-            ->getJson(route('admin.laporan.operator.ulasan', $opB->id))
+            ->getJson(route('admin.laporan.operator.ulasan', $opA->id))
             ->assertOk()
             ->assertJsonCount(1, 'reviews')
             ->assertJsonPath('reviews.0.ticket_raw_id', $ticket1->id);
 
         $this->actingAs($this->viewer, 'admin')
-            ->getJson(route('admin.laporan.operator.ulasan', $opA->id))
+            ->getJson(route('admin.laporan.operator.ulasan', $opB->id))
+            ->assertOk()
+            ->assertJsonCount(0, 'reviews');
+
+        $this->actingAs($this->viewer, 'admin')
+            ->getJson(route('admin.laporan.operator.ulasan', $opC->id))
+            ->assertOk()
+            ->assertJsonCount(0, 'reviews');
+    }
+
+    public function test_unassigned_ticket_with_multiple_solves_credits_latest_resolver(): void
+    {
+        $opB = $this->createOperator('Operator B', 'op_b');
+        $opC = $this->createOperator('Operator C', 'op_c');
+
+        $ticket = $this->createTicket([
+            'status' => 'solve',
+            'assigned_admin_id' => null,
+        ]);
+        TicketLog::create([
+            'ticket_id' => $ticket->id,
+            'admin_id' => $opB->id,
+            'aksi' => 'solve',
+            'catatan' => 'Solve pertama oleh B',
+        ]);
+        TicketLog::create([
+            'ticket_id' => $ticket->id,
+            'admin_id' => null,
+            'aksi' => 'need_revision',
+            'catatan' => 'Revisi user',
+        ]);
+        TicketLog::create([
+            'ticket_id' => $ticket->id,
+            'admin_id' => $opC->id,
+            'aksi' => 'solve',
+            'catatan' => 'Solve terakhir oleh C',
+        ]);
+        TicketSlaTracking::create([
+            'ticket_id' => $ticket->id,
+            'resolved_at' => now(),
+            'is_resolution_breached' => false,
+        ]);
+        Csat::create([
+            'ticket_id' => $ticket->id,
+            'user_id' => $this->user->id,
+            'rating' => 5,
+            'komentar' => 'Mantap',
+        ]);
+
+        $this->actingAs($this->viewer, 'admin')
+            ->get(route('admin.laporan.operator'))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use ($opB, $opC) {
+                $operators = collect($page->toArray()['props']['operators'])->keyBy('id');
+
+                $this->assertSame(0, $operators[$opB->id]['solved_tickets']);
+                $this->assertSame(0, $operators[$opB->id]['total_tickets']);
+                $this->assertNull($operators[$opB->id]['resolution_compliance']);
+                $this->assertNull($operators[$opB->id]['avg_rating']);
+
+                $this->assertSame(1, $operators[$opC->id]['solved_tickets']);
+                $this->assertSame(1, $operators[$opC->id]['total_tickets']);
+                $this->assertEquals(100.0, $operators[$opC->id]['resolution_compliance']);
+                $this->assertEquals(5.0, $operators[$opC->id]['avg_rating']);
+                $this->assertSame(1, $operators[$opC->id]['total_reviews']);
+            });
+
+        $this->actingAs($this->viewer, 'admin')
+            ->getJson(route('admin.laporan.operator.ulasan', $opC->id))
+            ->assertOk()
+            ->assertJsonCount(1, 'reviews')
+            ->assertJsonPath('reviews.0.ticket_raw_id', $ticket->id);
+
+        $this->actingAs($this->viewer, 'admin')
+            ->getJson(route('admin.laporan.operator.ulasan', $opB->id))
             ->assertOk()
             ->assertJsonCount(0, 'reviews');
     }
@@ -368,13 +468,13 @@ class LaporanOperatorTest extends TestCase
         $opA = $this->createOperator('Operator A', 'op_a');
         $opB = $this->createOperator('Operator B', 'op_b');
 
-        // Solved ticket with NO solve log -> fallback to assigned_admin_id (opA)
+        // Solved ticket with NO solve log -> attributed to assigned_admin_id (opA)
         $this->createTicket([
             'status' => 'Selesai',
             'assigned_admin_id' => $opA->id,
         ]);
 
-        // Rejected ticket assigned to A, rejected by B -> credited to B
+        // Rejected ticket assigned to A, rejected by B -> credited to assigned_admin_id (opA), NOT opB
         $rejectedByB = $this->createTicket([
             'status' => 'reject',
             'assigned_admin_id' => $opA->id,
@@ -386,7 +486,7 @@ class LaporanOperatorTest extends TestCase
             'catatan' => 'Ditolak oleh B',
         ]);
 
-        // User-cancelled ticket (admin_id null in log) with assigned_admin_id = opA -> fallback to opA
+        // User-cancelled ticket (admin_id null in log) with assigned_admin_id = opA -> credited to opA
         $cancelledByUser = $this->createTicket([
             'status' => 'dibatalkan',
             'assigned_admin_id' => $opA->id,
@@ -398,19 +498,69 @@ class LaporanOperatorTest extends TestCase
             'catatan' => 'Dibatalkan user',
         ]);
 
+        // Unassigned rejected ticket rejected by opB -> excluded from opB and summary
+        $unassignedRejected = $this->createTicket([
+            'status' => 'reject',
+            'assigned_admin_id' => null,
+        ]);
+        TicketLog::create([
+            'ticket_id' => $unassignedRejected->id,
+            'admin_id' => $opB->id,
+            'aksi' => 'reject',
+            'catatan' => 'Ditolak tanpa penugasan',
+        ]);
+
+        // Unassigned ticket created and self-cancelled by opB -> excluded from opB
+        $unassignedSelfCancelled = $this->createTicket([
+            'status' => 'dibatalkan',
+            'assigned_admin_id' => null,
+            'created_by_admin_id' => $opB->id,
+        ]);
+        TicketLog::create([
+            'ticket_id' => $unassignedSelfCancelled->id,
+            'admin_id' => $opB->id,
+            'aksi' => 'dibatalkan',
+            'catatan' => 'Dibatalkan sendiri oleh pengaju',
+        ]);
+
+        // Unassigned active ticket with on_proses log by opB -> excluded from opB
+        $unassignedActive = $this->createTicket([
+            'status' => 'on_proses',
+            'assigned_admin_id' => null,
+        ]);
+        TicketLog::create([
+            'ticket_id' => $unassignedActive->id,
+            'admin_id' => $opB->id,
+            'aksi' => 'on_proses',
+            'catatan' => 'Diproses tanpa penugasan',
+        ]);
+
+        // Unassigned solved ticket with NO admin solve log -> excluded from all operators
+        $this->createTicket([
+            'status' => 'solve',
+            'assigned_admin_id' => null,
+        ]);
+
         $this->actingAs($this->viewer, 'admin')
             ->get(route('admin.laporan.operator'))
             ->assertOk()
             ->assertInertia(function (Assert $page) use ($opA, $opB) {
-                $operators = collect($page->toArray()['props']['operators'])->keyBy('id');
+                $props = $page->toArray()['props'];
+                $operators = collect($props['operators'])->keyBy('id');
+
+                $this->assertSame(1, $props['summary']['totalSolved']);
+                $this->assertSame(2, $props['summary']['totalRejected']);
+                $this->assertSame(0, $props['summary']['totalActive']);
+                $this->assertSame(3, $props['summary']['totalAssigned']);
 
                 $this->assertSame(1, $operators[$opA->id]['solved_tickets']);
-                $this->assertSame(1, $operators[$opA->id]['rejected_tickets']);
-                $this->assertSame(2, $operators[$opA->id]['total_tickets']);
+                $this->assertSame(2, $operators[$opA->id]['rejected_tickets']);
+                $this->assertSame(3, $operators[$opA->id]['total_tickets']);
 
                 $this->assertSame(0, $operators[$opB->id]['solved_tickets']);
-                $this->assertSame(1, $operators[$opB->id]['rejected_tickets']);
-                $this->assertSame(1, $operators[$opB->id]['total_tickets']);
+                $this->assertSame(0, $operators[$opB->id]['rejected_tickets']);
+                $this->assertSame(0, $operators[$opB->id]['active_tickets']);
+                $this->assertSame(0, $operators[$opB->id]['total_tickets']);
             });
     }
 
@@ -799,5 +949,392 @@ class LaporanOperatorTest extends TestCase
 
         $sheet = $this->loadExportSpreadsheet(['date_from' => 'invalid', 'month' => '99']);
         $this->assertSame('LAPORAN BEBAN & KINERJA INDIVIDU', $sheet->getCell('A1')->getValue());
+    }
+
+    public function test_external_publications_appear_in_web_pdf_and_excel_respecting_period_and_unit_filters(): void
+    {
+        $opA = $this->createOperator('Operator Penulis A', 'op_writer_a');
+        $opA->units()->attach($this->unitA->id);
+
+        $opB = $this->createOperator('Operator Unit B', 'op_writer_b');
+        $opB->units()->attach($this->unitB->id);
+
+        $currentYear = date('Y');
+        $lastYear = (string) ((int) $currentYear - 1);
+
+        // Matched publications in current year (0 tickets, 2 external publications: 1 Berita, 1 Artikel)
+        ExternalPublication::create([
+            'source' => ExternalPublication::SOURCE_ALAZHARPEDULI,
+            'external_key' => 'berita/pub-curr-1',
+            'slug' => 'pub-curr-1',
+            'category' => 'Berita',
+            'title' => 'Berita Tahun Ini',
+            'url' => 'https://alazharpeduli.or.id/publikasi/berita/p/pub-curr-1',
+            'author_name' => 'Operator Penulis A',
+            'normalized_author_name' => 'operator penulis a',
+            'matched_admin_id' => $opA->id,
+            'match_source' => ExternalPublication::MATCH_AUTO_NAME,
+            'published_at' => "{$currentYear}-05-10",
+            'synced_at' => now(),
+        ]);
+
+        ExternalPublication::create([
+            'source' => ExternalPublication::SOURCE_ALAZHARPEDULI,
+            'external_key' => 'artikel/pub-curr-2',
+            'slug' => 'pub-curr-2',
+            'category' => 'Artikel',
+            'title' => 'Artikel Tahun Ini',
+            'url' => 'https://alazharpeduli.or.id/publikasi/artikel/p/pub-curr-2',
+            'author_name' => 'Operator Penulis A',
+            'normalized_author_name' => 'operator penulis a',
+            'matched_admin_id' => $opA->id,
+            'match_source' => ExternalPublication::MATCH_AUTO_NAME,
+            'published_at' => "{$currentYear}-06-15",
+            'synced_at' => now(),
+        ]);
+
+        // Matched publication in previous year (excluded from default current-year report)
+        ExternalPublication::create([
+            'source' => ExternalPublication::SOURCE_ALAZHARPEDULI,
+            'external_key' => 'berita/pub-prev-1',
+            'slug' => 'pub-prev-1',
+            'category' => 'Berita',
+            'title' => 'Berita Tahun Lalu',
+            'url' => 'https://alazharpeduli.or.id/publikasi/berita/p/pub-prev-1',
+            'author_name' => 'Operator Penulis A',
+            'normalized_author_name' => 'operator penulis a',
+            'matched_admin_id' => $opA->id,
+            'match_source' => ExternalPublication::MATCH_AUTO_NAME,
+            'published_at' => "{$lastYear}-04-01",
+            'synced_at' => now(),
+        ]);
+
+        // Unmatched publication in current year
+        ExternalPublication::create([
+            'source' => ExternalPublication::SOURCE_ALAZHARPEDULI,
+            'external_key' => 'berita/pub-unmatched-1',
+            'slug' => 'pub-unmatched-1',
+            'category' => 'Berita',
+            'title' => 'Berita Penulis Eksternal',
+            'url' => 'https://alazharpeduli.or.id/publikasi/berita/p/pub-unmatched-1',
+            'author_name' => 'Kontributor Luar',
+            'normalized_author_name' => 'kontributor luar',
+            'matched_admin_id' => null,
+            'match_source' => null,
+            'published_at' => "{$currentYear}-07-20",
+            'synced_at' => now(),
+        ]);
+
+        // 1. Web index includes matched publications & unmatched metadata for current year
+        $this->actingAs($this->viewer, 'admin')
+            ->get(route('admin.laporan.operator'))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use ($opA, $opB) {
+                $props = $page->toArray()['props'];
+                $operators = collect($props['operators'])->keyBy('id');
+
+                $this->assertSame(1, $props['summary']['activeOperators']);
+                $this->assertSame(2, $props['summary']['totalExternalPublications']);
+                $this->assertSame(1, $props['summary']['totalExternalBerita']);
+                $this->assertSame(1, $props['summary']['totalExternalArtikel']);
+
+                $this->assertSame(3, $props['externalPublications']['total']);
+                $this->assertSame(2, $props['externalPublications']['matched']);
+                $this->assertSame(1, $props['externalPublications']['unmatched']);
+                $this->assertSame('Kontributor Luar', $props['externalPublications']['unmatched_authors'][0]['author_name']);
+
+                $this->assertSame(2, $operators[$opA->id]['external_publications']);
+                $this->assertSame(1, $operators[$opA->id]['external_berita']);
+                $this->assertSame(1, $operators[$opA->id]['external_artikel']);
+                $this->assertSame(0, $operators[$opB->id]['external_publications']);
+            });
+
+        // 2. Unit filter keeps Unit B isolated (does not pull opA from Unit A into Unit B)
+        $this->actingAs($this->viewer, 'admin')
+            ->get(route('admin.laporan.operator', ['unit_id' => $this->unitB->id]))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use ($opA, $opB) {
+                $props = $page->toArray()['props'];
+                $ids = collect($props['operators'])->pluck('id')->all();
+
+                $this->assertContains($opB->id, $ids);
+                $this->assertNotContains($opA->id, $ids);
+                $this->assertSame(0, $props['summary']['totalExternalPublications']);
+            });
+
+        // 3. PDF view renders Publikasi Web column and total
+        $report = app(\App\Services\OperatorPerformanceReportService::class)->buildReport([]);
+        $pdfHtml = view('exports.laporan-kinerja-operator-pdf', [
+            'operators' => $report['operators']->map(fn (array $o) => array_merge($o, ['units' => implode(', ', $o['units'])])),
+            'summary' => [
+                'totalOperators' => $report['summary']['totalOperators'],
+                'totalTickets' => $report['summary']['totalAssigned'],
+                'totalSolved' => $report['summary']['totalSolved'],
+                'totalActive' => $report['summary']['totalActive'],
+                'avgCompliance' => $report['summary']['avgCompliance'],
+                'avgRating' => $report['summary']['overallAvgRating'],
+                'externalPublications' => $report['summary']['totalExternalPublications'],
+            ],
+            'totals' => [
+                'active' => $report['summary']['totalActive'],
+                'solved' => $report['summary']['totalSolved'],
+                'rejected' => $report['summary']['totalRejected'],
+                'total' => $report['summary']['totalAssigned'],
+                'avgCompliance' => $report['summary']['avgCompliance'],
+                'breaches' => $report['summary']['totalResolutionBreaches'],
+                'avgRating' => $report['summary']['overallAvgRating'],
+                'reviews' => $report['summary']['totalReviews'],
+                'externalPublications' => $report['summary']['totalExternalPublications'],
+            ],
+            'periodePrint' => 'Tahun ' . $currentYear,
+            'filterPrint' => null,
+            'logo' => null,
+            'userName' => 'Super Administrator',
+        ])->render();
+
+        $this->assertStringContainsString('Publikasi Web', $pdfHtml);
+        $this->assertStringContainsString('<span class="badge badge-blue">2</span>', $pdfHtml);
+
+        // 4. Excel export appends Publikasi Web as column O without breaking A..N
+        $sheet = $this->loadExportSpreadsheet();
+        $this->assertSame('Publikasi Web', $sheet->getCell('O6')->getValue());
+        $this->assertSame('Operator Penulis A', $sheet->getCell('B7')->getValue());
+        $this->assertSame(2, (int) $sheet->getCell('O7')->getValue());
+        $this->assertSame(2, (int) $sheet->getCell('O10')->getValue());
+    }
+
+    public function test_operator_detail_page_and_pdf_show_workload_csat_sla_queue_trend_and_multi_platform_outputs(): void
+    {
+        $opA = $this->createOperator('Si A Keberatan', 'si_a_berat');
+        $opA->update(['avatar_path' => 'avatars/admin_a.png']);
+        $opB = $this->createOperator('Si B Mantap', 'si_b_mantap');
+
+        // Op A: 5 active tickets (queued in work queue) + 1 solved heavy ticket (score 5, 12.5h, 2 revisions)
+        $firstActive = $this->createTicket([
+            'status' => 'on_proses',
+            'priority' => 'Urgen',
+            'assigned_admin_id' => $opA->id,
+        ]);
+        for ($i = 0; $i < 4; $i++) {
+            $this->createTicket([
+                'status' => 'pending',
+                'priority' => 'Tinggi',
+                'assigned_admin_id' => $opA->id,
+                'assignment_queued_at' => now()->addSeconds($i + 1),
+                'assignment_resume_status' => 'open',
+            ]);
+        }
+
+        $heavySolved = $this->createTicket([
+            'status' => 'Selesai',
+            'priority' => 'Urgen',
+            'assigned_admin_id' => $opA->id,
+            'revision_count' => 2,
+        ]);
+        TicketLog::create([
+            'ticket_id' => $heavySolved->id,
+            'admin_id' => $opA->id,
+            'aksi' => 'solve',
+            'catatan' => 'Selesai dikerjakan',
+        ]);
+        TicketSlaTracking::create([
+            'ticket_id' => $heavySolved->id,
+            'responded_at' => now()->subHours(3),
+            'resolved_at' => now(),
+            'total_paused_minutes' => 0,
+            'is_response_breached' => false,
+            'is_resolution_breached' => false,
+        ]);
+        $heavySolved->workloadAssessment()->create([
+            'assessed_by_admin_id' => $this->viewer->id,
+            'score' => 5,
+            'effort_hours' => 12.5,
+            'note' => 'Integrasi jaringan antar divisi',
+        ]);
+
+        // Op B: 3 solved tickets on-time SLA + 5-star CSAT + 3 platforms (Al Azhar, Instagram, YouTube)
+        for ($i = 0; $i < 3; $i++) {
+            $t = $this->createTicket([
+                'status' => 'Selesai',
+                'priority' => 'Sedang',
+                'assigned_admin_id' => $opB->id,
+            ]);
+            TicketLog::create([
+                'ticket_id' => $t->id,
+                'admin_id' => $opB->id,
+                'aksi' => 'solve',
+                'catatan' => 'Mantap selesai',
+            ]);
+            TicketSlaTracking::create([
+                'ticket_id' => $t->id,
+                'responded_at' => now()->subMinutes(30),
+                'resolved_at' => now(),
+                'total_paused_minutes' => 5,
+                'is_response_breached' => false,
+                'is_resolution_breached' => false,
+            ]);
+            Csat::create([
+                'ticket_id' => $t->id,
+                'user_id' => $this->user->id,
+                'rating' => 5,
+                'komentar' => 'Sangat membantu #' . ($i + 1),
+            ]);
+        }
+
+        $today = date('Y-m-d');
+        ExternalPublication::create([
+            'source' => ExternalPublication::SOURCE_ALAZHARPEDULI,
+            'external_key' => 'berita/b-mantap-1',
+            'slug' => 'b-mantap-1',
+            'category' => 'Berita',
+            'title' => 'Berita oleh B',
+            'url' => 'https://alazharpeduli.or.id/publikasi/berita/p/b-mantap-1',
+            'author_name' => 'Si B Mantap',
+            'normalized_author_name' => 'si b mantap',
+            'matched_admin_id' => $opB->id,
+            'match_source' => ExternalPublication::MATCH_AUTO_NAME,
+            'published_at' => $today,
+            'synced_at' => now(),
+        ]);
+        ExternalPublication::create([
+            'source' => 'instagram',
+            'external_key' => 'manual/ig-1',
+            'slug' => 'ig-1',
+            'category' => 'Reels',
+            'title' => 'Reels Edukasi Zakat',
+            'url' => 'https://instagram.com/reel/abc',
+            'author_name' => 'Si B Mantap',
+            'normalized_author_name' => 'si b mantap',
+            'matched_admin_id' => $opB->id,
+            'match_source' => ExternalPublication::MATCH_MANUAL,
+            'published_at' => $today,
+            'synced_at' => now(),
+        ]);
+        ExternalPublication::create([
+            'source' => 'youtube',
+            'external_key' => 'manual/yt-1',
+            'slug' => 'yt-1',
+            'category' => 'Video',
+            'title' => 'Dokumenter Program',
+            'url' => '',
+            'author_name' => 'Si B Mantap',
+            'normalized_author_name' => 'si b mantap',
+            'matched_admin_id' => $opB->id,
+            'match_source' => ExternalPublication::MATCH_MANUAL,
+            'published_at' => $today,
+            'synced_at' => now(),
+        ]);
+
+        // 1. Unauthorized operator is rejected from detail and PDF export
+        $this->actingAs($opA, 'admin')
+            ->get(route('admin.laporan.operator.show', $opA->id))
+            ->assertForbidden();
+        $this->actingAs($opA, 'admin')
+            ->get(route('admin.laporan.operator.detail-pdf', $opB->id))
+            ->assertForbidden();
+
+        // 2. Operator A detail shows overloaded evaluation, queue, heavy workload score, and monthly trend
+        $this->actingAs($this->viewer, 'admin')
+            ->get(route('admin.laporan.operator.show', $opA->id))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/Laporan/KinerjaOperatorDetail')
+                ->where('detail.admin.id', $opA->id)
+                ->where('detail.admin.avatar_url', '/storage/avatars/admin_a.png')
+                ->where('detail.evaluation.status_key', 'overloaded')
+                ->where('detail.ticketsSummary.active', 5)
+                ->where('detail.ticketsSummary.solved', 1)
+                ->where('detail.ticketsSummary.revision_total', 2)
+                ->where('detail.workload.assessed_count', 1)
+                ->where('detail.workload.avg_score', 5)
+                ->where('detail.workload.heavy_count', 1)
+                ->where('detail.workload.total_effort_hours', 12.5)
+                ->where('detail.queue.active.id', $firstActive->id)
+                ->has('detail.queue.queue', 4)
+                ->where('detail.trend.granularity', 'monthly')
+                ->has('detail.trend.points', 12)
+            );
+
+        // 3. Operator B detail filtered by current month shows star status, daily trend, CSAT distribution, and 3 external platforms
+        $this->actingAs($this->viewer, 'admin')
+            ->get(route('admin.laporan.operator.show', [
+                'admin' => $opB->id,
+                'year' => date('Y'),
+                'month' => (int) date('n'),
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/Laporan/KinerjaOperatorDetail')
+                ->where('detail.evaluation.status_key', 'star')
+                ->where('detail.sla.resolution_compliance', 100)
+                ->where('detail.csat.avg_rating', 5)
+                ->where('detail.csat.total_reviews', 3)
+                ->where('detail.csat.rating_distribution.5', 3)
+                ->where('detail.external.total', 3)
+                ->where('detail.external.sources_count', 3)
+                ->where('detail.trend.granularity', 'daily')
+            );
+
+        // 4. Individual detail PDF export returns valid PDF for both ticket+external operator and overloaded operator
+        $detailPdf = $this->actingAs($this->viewer, 'admin')
+            ->get(route('admin.laporan.operator.detail-pdf', $opB->id));
+        $detailPdf->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $detailPdf->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF-', $detailPdf->getContent());
+
+        // Also verify SVG chart builder + detail PDF view markup contains vector SVG charts and external item table
+        $detailPayload = app(\App\Services\OperatorPerformanceReportService::class)->buildOperatorDetail($opB, []);
+        $svgBuilder = app(\App\Services\PdfChartSvgBuilder::class);
+        $trendSvg = $svgBuilder->buildActivityTrendSvg($detailPayload['trend']);
+        $servicesSvg = $svgBuilder->buildTopServicesSvg($detailPayload['breakdowns']['by_service']);
+        $benchmarkSvg = $svgBuilder->buildBenchmarkComparisonSvg($detailPayload);
+
+        $this->assertNotNull($trendSvg);
+        $this->assertStringStartsWith('data:image/svg+xml;base64,', (string) $trendSvg);
+        $decodedTrendSvg = base64_decode(substr((string) $trendSvg, strlen('data:image/svg+xml;base64,')));
+        $this->assertStringContainsString('<svg', (string) $decodedTrendSvg);
+        $this->assertStringContainsString('</svg>', (string) $decodedTrendSvg);
+
+        $this->assertNotNull($servicesSvg);
+        $this->assertStringStartsWith('data:image/svg+xml;base64,', (string) $servicesSvg);
+        $this->assertStringStartsWith('data:image/svg+xml;base64,', $benchmarkSvg);
+        $this->assertNull($svgBuilder->buildActivityTrendSvg(['points' => []]));
+        $this->assertNull($svgBuilder->buildTopServicesSvg([]));
+
+        $detailHtml = view('exports.laporan-kinerja-individu-detail-pdf', [
+            'detail' => $detailPayload,
+            'charts' => [
+                'trendSvg' => $trendSvg,
+                'servicesSvg' => $servicesSvg,
+                'benchmarkSvg' => $benchmarkSvg,
+            ],
+            'periodePrint' => 'Tahun ' . date('Y'),
+            'filterPrint' => null,
+            'logo' => null,
+            'systemName' => 'HaloAPU',
+            'userName' => 'Super Administrator',
+        ])->render();
+
+        $this->assertStringContainsString('RAPOR DETAIL KINERJA INDIVIDU', $detailHtml);
+        $this->assertStringContainsString('data:image/svg+xml;base64,', $detailHtml);
+        $this->assertStringContainsString('Berita oleh B', $detailHtml);
+        $this->assertStringContainsString('Reels Edukasi Zakat', $detailHtml);
+
+        // 5. Existing /export and /export-pdf static routes must NOT collide with /{admin}
+        $this->actingAs($this->viewer, 'admin')
+            ->get(route('admin.laporan.operator.export'))
+            ->assertOk();
+        $this->actingAs($this->viewer, 'admin')
+            ->get(route('admin.laporan.operator.export-pdf'))
+            ->assertOk();
+
+        // 6. List page exposes operator avatar_url
+        $this->actingAs($this->viewer, 'admin')
+            ->get(route('admin.laporan.operator'))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use ($opA) {
+                $ops = collect($page->toArray()['props']['operators'])->keyBy('id');
+                $this->assertSame('/storage/avatars/admin_a.png', $ops[$opA->id]['avatar_url']);
+            });
     }
 }

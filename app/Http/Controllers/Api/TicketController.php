@@ -27,6 +27,7 @@ use App\Services\TicketFormEditor;
 use App\Services\TicketSlaSchedule;
 use App\Services\TicketStatusService;
 use App\Services\TicketWorkQueue;
+use App\Support\UploadValidation;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -57,6 +58,7 @@ class TicketController extends Controller
             'user',
             'slaTracking',
             'booking',
+            'csat',
             'createdByAdmin',
             'diserahkanOlehAdmin:id,name,username',
             'penerimaAlatUser:id,name,username',
@@ -435,7 +437,8 @@ class TicketController extends Controller
             }
             Validator::make(
                 ['files' => $flatFiles],
-                ['files.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt']
+                ['files.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt'],
+                UploadValidation::messages('files.*', 3)
             )->validate();
         }
 
@@ -885,8 +888,8 @@ class TicketController extends Controller
         $request->validate([
             'catatan' => 'required_without:attachments|nullable|string|max:1000',
             'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+        ], UploadValidation::messages('attachments.*', 3, 3));
 
         $storedPaths = [];
 
@@ -1297,8 +1300,8 @@ class TicketController extends Controller
         $request->validate([
             'catatan' => 'required|string|max:1000',
             'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+        ], UploadValidation::messages('attachments.*', 3, 3));
 
         try {
             $ticket = TicketWorkQueue::mutate($ticket, null, function (Ticket $locked, Carbon $at) use ($request, $maxRevisions) {
@@ -1429,8 +1432,8 @@ class TicketController extends Controller
             'status' => 'required|in:open,on_proses,solve,reject,dibatalkan,pending',
             'catatan' => 'nullable|string|max:1000',
             'general_attachments' => 'nullable|array|max:3',
-            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+        ], UploadValidation::messages('general_attachments.*', 3, 3));
 
         try {
             TicketStatusService::applyTransition(
@@ -1622,6 +1625,7 @@ class TicketController extends Controller
             'subUnit.formFields',
             'slaTracking',
             'booking',
+            'csat',
             'diserahkanOlehAdmin:id,name,username',
             'penerimaAlatUser:id,name,username',
             'diterimaKembaliOlehAdmin:id,name,username',
@@ -1768,6 +1772,11 @@ class TicketController extends Controller
             'can_confirm_booking_cancel' => (bool) ($bookingSummary['can_confirm_cancel'] ?? false),
             'is_my_loan' => $isMyLoan,
             'needs_my_return' => $needsMyReturn,
+            'csat' => $ticket->csat ? [
+                'rating' => (int) $ticket->csat->rating,
+                'comment' => $ticket->csat->komentar,
+                'createdAt' => $ticket->csat->created_at?->toIso8601String(),
+            ] : null,
             'replies' => [],
         ];
     }
@@ -1916,7 +1925,10 @@ class TicketController extends Controller
             'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
             'attachments' => 'nullable|array|max:3',
             'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+        ], array_merge(
+            UploadValidation::messages('lampiran.*', 3, 3),
+            UploadValidation::messages('attachments.*', 3, 3)
+        ));
 
         $files = $request->file('lampiran');
         if (empty($files)) {
@@ -1975,7 +1987,10 @@ class TicketController extends Controller
             'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
             'attachments' => 'nullable|array|max:3',
             'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+        ], array_merge(
+            UploadValidation::messages('lampiran.*', 3, 3),
+            UploadValidation::messages('attachments.*', 3, 3)
+        ));
 
         $catatan = $validated['catatan_pengajuan_kembali'] ?? ($validated['catatan'] ?? null);
 
@@ -2034,7 +2049,10 @@ class TicketController extends Controller
             'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
             'attachments' => 'nullable|array|max:3',
             'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
-        ]);
+        ], array_merge(
+            UploadValidation::messages('lampiran.*', 3, 3),
+            UploadValidation::messages('attachments.*', 3, 3)
+        ));
 
         $files = $request->file('lampiran');
         if (empty($files)) {

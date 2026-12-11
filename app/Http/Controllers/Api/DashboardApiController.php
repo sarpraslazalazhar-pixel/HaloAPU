@@ -39,7 +39,7 @@ class DashboardApiController extends Controller
 
         // Recent tickets
         $recentTickets = (clone $query)
-            ->with(['subUnit:id,nama_layanan', 'user:id,name,username'])
+            ->with(['subUnit:id,nama_layanan', 'user:id,name,username', 'csat'])
             ->orderBy('created_at', 'desc')
             ->take(5)
             ->get()
@@ -63,6 +63,11 @@ class DashboardApiController extends Controller
                     'status' => $flutterStatus,
                     'source' => $ticket->source ?? 'web',
                     'createdAt' => $ticket->created_at ? $ticket->created_at->toIso8601String() : now()->toIso8601String(),
+                    'csat' => $ticket->csat ? [
+                        'rating' => (int) $ticket->csat->rating,
+                        'comment' => $ticket->csat->komentar,
+                        'createdAt' => $ticket->csat->created_at?->toIso8601String(),
+                    ] : null,
                 ];
             });
 

@@ -12,6 +12,7 @@ import { validateDateFieldValue } from '@/lib/dateFieldBounds';
 import axios from 'axios';
 import { FormField as FormFieldType } from '@/types';
 import { FileDropzone } from '@/Components/FileDropzone';
+import { getFirstFieldError } from '@/lib/localAttachment';
 import { Trash2, FileText, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -328,6 +329,7 @@ export default function Create({ unitList }: WizardProps) {
 
   const renderFilePreview = (fieldId: number, field: FormFieldType) => {
     const files = data.attachments[String(fieldId)] || [];
+    const attachmentError = getFirstFieldError(errors, `attachments.${fieldId}`);
     const isImage = field.tipe_field === 'upload_gambar';
     const acceptedFormatText = isImage ? 'Format: JPG, JPEG, PNG.' : 'Format: JPG, PNG, PDF, DOC, DOCX, XLS, XLSX, CSV.';
     const acceptFormats = isImage ? '.jpg,.jpeg,.png' : '.jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.csv';
@@ -341,8 +343,8 @@ export default function Create({ unitList }: WizardProps) {
           description={`Dapat mengunggah hingga 3 file (maks. 3MB per file). ${acceptedFormatText}`}
         />
         
-        {errors[`attachments.${fieldId}`] && (
-          <p className="text-red-500 text-xs">{errors[`attachments.${fieldId}`]}</p>
+        {attachmentError && (
+          <p className="text-red-500 text-xs">{attachmentError}</p>
         )}
 
         {files.length > 0 && (

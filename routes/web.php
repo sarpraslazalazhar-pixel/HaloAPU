@@ -31,6 +31,7 @@ use App\Http\Controllers\Auth\UserLoginController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CsatController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\IbadahController;
 use App\Http\Controllers\MonitorController;
 use App\Http\Controllers\TvDashboardController;
 use App\Http\Controllers\User\DashboardController;
@@ -154,6 +155,16 @@ Route::middleware('auth')->group(function () {
     // Monitor
     Route::get('/monitor', [MonitorController::class, 'userIndex'])->name('monitor');
 
+    // Ibadah (User)
+    Route::prefix('ibadah')->name('ibadah.')->group(function () {
+        Route::get('/shalat', [IbadahController::class, 'userShalat'])->name('shalat');
+        Route::get('/dzikir', [IbadahController::class, 'userDzikir'])->name('dzikir');
+        Route::get('/quran', [IbadahController::class, 'userQuran'])->name('quran');
+        Route::get('/quran/{nomor}', [IbadahController::class, 'userQuranSurah'])
+            ->whereNumber('nomor')
+            ->name('quran.surah');
+    });
+
     // User Chat
     Route::prefix('chat')->name('chat.')->group(function () {
         Route::get('/', [ChatController::class, 'index'])->name('index');
@@ -238,6 +249,16 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         // Monitor Admin
         Route::get('/monitor', [MonitorController::class, 'adminIndex'])->name('monitor.index');
+
+        // Ibadah (Admin)
+        Route::prefix('ibadah')->name('ibadah.')->group(function () {
+            Route::get('/shalat', [IbadahController::class, 'adminShalat'])->name('shalat');
+            Route::get('/dzikir', [IbadahController::class, 'adminDzikir'])->name('dzikir');
+            Route::get('/quran', [IbadahController::class, 'adminQuran'])->name('quran');
+            Route::get('/quran/{nomor}', [IbadahController::class, 'adminQuranSurah'])
+                ->whereNumber('nomor')
+                ->name('quran.surah');
+        });
 
         // Konfigurasi Sistem
         Route::middleware('permission:akses-konfigurasi')->group(function () {

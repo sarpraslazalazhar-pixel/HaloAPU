@@ -11,6 +11,9 @@ import {
  User,
   MessageSquare,
   HelpCircle,
+  Clock,
+  Sparkles,
+  BookOpen,
 } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
 import {
@@ -55,6 +58,12 @@ const userNavItems: NavItem[] = [
  { label: 'Riwayat Tiket', icon: History, route: '/tiket/riwayat' },
   { label: 'Riwayat Penilaian', icon: Star, route: '/csat/riwayat' },
   { label: 'Pusat Bantuan', icon: HelpCircle, route: '/faq' },
+];
+
+const ibadahNavItems: NavItem[] = [
+  { label: 'Jadwal Shalat', icon: Clock, route: '/ibadah/shalat' },
+  { label: 'Dzikir Pagi & Petang', icon: Sparkles, route: '/ibadah/dzikir' },
+  { label: "Al-Qur'an", icon: BookOpen, route: '/ibadah/quran' },
 ];
 
 function NavLink({ item, active, badge }: { item: NavItem; active: boolean; badge?: number }) {
@@ -206,6 +215,20 @@ export default function UserLayout({ children, title, hideBottomNav }: UserLayou
  active={url.startsWith(item.route) && item.route !== '#'}
  badge={item.label === 'Pesan' ? unreadCount : undefined}
  />
+ ))}
+
+ <div className="px-3 pt-4 pb-1">
+  <p className="text-[11px] font-bold text-muted-foreground/70 uppercase tracking-widest">
+   IBADAH
+  </p>
+ </div>
+
+ {ibadahNavItems.map((item) => (
+  <NavLink
+   key={item.route}
+   item={item}
+   active={url.startsWith(item.route)}
+  />
  ))}
  </nav>
  </div>

@@ -7,6 +7,7 @@ import { FolderOpen, Clock, CheckCircle2, XCircle, PlusCircle, Layers, History, 
 import { motion, type Variants } from 'framer-motion';
 import { formatTicketId } from '@/lib/utils';
 import { StatusBadge } from '@/Components/StatusBadge';
+import IbadahHubCard from '@/Components/Ibadah/IbadahHubCard';
 
 const containerVariants: Variants = {
   hidden: { opacity: 1 },
@@ -49,11 +50,11 @@ export default function Dashboard({ recentTickets = [], stats }: { recentTickets
   const timeGreeting = () => {
     const hour = new Date().getHours();
 
-    if (hour < 12) return 'Selamat pagi';
+    if (hour >= 4 && hour < 11) return 'Selamat pagi';
 
-    if (hour < 15) return 'Selamat siang';
+    if (hour >= 11 && hour < 15) return 'Selamat siang';
 
-    if (hour < 18) return 'Selamat sore';
+    if (hour >= 15 && hour < 18) return 'Selamat sore';
 
     return 'Selamat malam';
   };
@@ -73,6 +74,10 @@ export default function Dashboard({ recentTickets = [], stats }: { recentTickets
           <p className="text-sm text-muted-foreground">
             Selamat datang di sistem layanan terpadu Halo APU.
           </p>
+        </motion.div>
+
+        <motion.div variants={itemVariants}>
+          <IbadahHubCard basePath="/ibadah" />
         </motion.div>
 
         {/* Status Cards */}

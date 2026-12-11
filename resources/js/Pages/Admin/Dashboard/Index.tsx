@@ -9,6 +9,7 @@ import SubUnitChart from '@/Components/Charts/SubUnitChart';
 import { AlertTriangle, Eye, Clock, Hourglass, Folder, CheckCircle, XCircle, Calendar, Star, Plus, UserCheck } from 'lucide-react';
 import LazyECharts from '@/Components/Charts/LazyECharts';
 import { formatTicketId } from '@/lib/utils';
+import IbadahHubCard from '@/Components/Ibadah/IbadahHubCard';
 
 // ── 1. Color Palettes & Metadata ──
 const SLA_PIE_COLOR_MAP = {
@@ -319,6 +320,10 @@ export default function DashboardIndex({
                 </div>
             </div>
 
+            <div className="mb-6">
+                <IbadahHubCard basePath="/admin/ibadah" />
+            </div>
+
             {/* ── Status Cards ── */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
                 {Object.entries(STATUS_META).map(([key, meta]) => {
@@ -363,6 +368,7 @@ export default function DashboardIndex({
                         <div className="space-y-2">
                             {assignedToMeTickets.map((t) => {
                                 const isMobile = (t.source || 'web') === 'mobile';
+
                                 return (
                                     <div
                                         key={t.id}

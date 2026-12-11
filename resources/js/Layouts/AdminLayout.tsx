@@ -27,6 +27,7 @@ import {
   UserCheck,
   Activity,
   PlusCircle,
+  BookOpen,
 } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
 import { Sheet, SheetContent } from '@/Components/ui/sheet';
@@ -105,6 +106,16 @@ const adminNavItems: NavItem[] = [
   { type: 'link', label: 'Tiketing', icon: Ticket, route: '/admin/tiket' },
   { type: 'link', label: 'Ajukan Tiket', icon: PlusCircle, route: '/admin/tiket/buat' },
   { type: 'link', label: 'Monitor Grid', icon: Grid3X3, route: '/admin/monitor' },
+  {
+    type: 'dropdown',
+    label: 'Ibadah',
+    icon: BookOpen,
+    children: [
+      { label: 'Jadwal Shalat', icon: Clock, route: '/admin/ibadah/shalat' },
+      { label: 'Dzikir Pagi & Petang', icon: Sparkles, route: '/admin/ibadah/dzikir' },
+      { label: "Al-Qur'an", icon: BookOpen, route: '/admin/ibadah/quran' },
+    ]
+  },
 
   { type: 'header', label: 'MASTER DATA' },
   {

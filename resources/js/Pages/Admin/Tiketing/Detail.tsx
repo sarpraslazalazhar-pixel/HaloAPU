@@ -20,6 +20,7 @@ import { TicketChatBox } from '@/Components/TicketChatBox';
 import { CsatDialog } from '@/Components/CsatDialog';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
 import { EquipmentLoanCard } from '@/Components/EquipmentLoanCard';
+import { BookingConfirmationSection } from '@/Components/BookingConfirmationSection';
 
 const validTransitions = {
   open: ['on_proses', 'reject', 'pending'],
@@ -742,7 +743,7 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
                         ticket.booking.status === 'selesai' ? 'bg-slate-100 text-slate-700' :
                         'bg-emerald-100 text-emerald-700'
                       }`}>
-                        {ticket.booking.status}
+                        {bookingSummary?.status_label || ticket.booking.status}
                       </span>
                     </CardTitle>
                   </CardHeader>
@@ -754,9 +755,16 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
                     <div>
                       <span className="text-xs text-slate-500">Jadwal Penggunaan:</span>
                       <p className="text-xs font-medium text-slate-700">
-                        {formatDateId(ticket.booking.tanggal_mulai)} s/d {formatDateId(ticket.booking.tanggal_selesai)}
+                        {bookingSummary?.waktu || `${formatDateId(ticket.booking.tanggal_mulai)} s/d ${formatDateId(ticket.booking.tanggal_selesai)}`}
                       </p>
                     </div>
+
+                    <BookingConfirmationSection
+                      bookingSummary={bookingSummary}
+                      confirmPostUrl={route('admin.tiket.konfirmasi-booking', ticket.id)}
+                      assetName={ticket.booking.nama_aset}
+                      compact
+                    />
 
                     {canFinishBookingEarly && (
                       <div className="pt-2 border-t border-blue-100">

@@ -324,6 +324,10 @@ export function TicketChatBox({
 
     if (act === 'work_hours_overtime_resumed') return 'Tiket dilanjutkan di luar jam kerja';
 
+    if (act === 'booking_confirm_use') return log.catatan || 'Pemohon mengonfirmasi pemakaian ruangan/kendaraan';
+
+    if (act === 'booking_confirm_cancel') return log.catatan || 'Pemohon menginformasikan pembatalan ruangan/kendaraan';
+
     return log.catatan || act;
   };
 

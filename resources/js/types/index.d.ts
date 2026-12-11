@@ -90,6 +90,13 @@ export interface BookingSummary {
  is_room: boolean;
  is_active_now: boolean;
  can_finish_early: boolean;
+ user_confirmation_status?: 'confirmed_use' | 'confirmed_cancel' | string | null;
+ user_confirmation_label?: string | null;
+ user_confirmation_note?: string | null;
+ user_confirmed_at?: string | null;
+ user_confirmed_by?: string | null;
+ can_confirm_use?: boolean;
+ can_confirm_cancel?: boolean;
 }
 
 export interface TicketAdminActor {

@@ -1759,6 +1759,13 @@ class TicketController extends Controller
             'booking_start_iso' => $bookingSummary['tanggal_mulai_iso'] ?? null,
             'booking_end_iso' => $bookingSummary['tanggal_selesai_iso'] ?? null,
             'can_finish_booking_early' => (bool) ($bookingSummary['can_finish_early'] ?? false),
+            'booking_user_confirmation_status' => $bookingSummary['user_confirmation_status'] ?? null,
+            'booking_user_confirmation_label' => $bookingSummary['user_confirmation_label'] ?? null,
+            'booking_user_confirmation_note' => $bookingSummary['user_confirmation_note'] ?? null,
+            'booking_user_confirmed_at' => $bookingSummary['user_confirmed_at'] ?? null,
+            'booking_user_confirmed_by' => $bookingSummary['user_confirmed_by'] ?? null,
+            'can_confirm_booking_use' => (bool) ($bookingSummary['can_confirm_use'] ?? false),
+            'can_confirm_booking_cancel' => (bool) ($bookingSummary['can_confirm_cancel'] ?? false),
             'is_my_loan' => $isMyLoan,
             'needs_my_return' => $needsMyReturn,
             'replies' => [],
@@ -2091,6 +2098,56 @@ class TicketController extends Controller
             'success' => true,
             'message' => 'Pemakaian ruangan berhasil diselesaikan. Ruangan seketika berstatus Tersedia di Live Monitor.',
             'data' => $this->formatTicket($updated, $user),
+        ], 200);
+    }
+
+    /**
+     * Record user confirmation (usage or cancellation info) for a room/vehicle booking (info-only).
+     */
+    public function confirmBooking(Request $request, string $id)
+    {
+        $actor = $request->user();
+
+        $ticket = Ticket::with(['subUnit', 'booking'])
+            ->where('id', str_replace('-', '', $id))
+            ->orWhere('id', $id)
+            ->first();
+
+        if (! $ticket) {
+            return response()->json(['message' => 'Tiket tidak ditemukan'], 404);
+        }
+
+        $authorized = ($actor instanceof Admin || $actor instanceof User)
+            && BookingService::isTicketRequester($ticket, $actor);
+
+        if (! $authorized) {
+            return response()->json(['message' => 'Hanya pembuat pengajuan yang dapat mengirim konfirmasi pemakaian atau pembatalan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'confirmation_type' => 'required|string|in:'.BookingService::USER_CONFIRM_USE.','.BookingService::USER_CONFIRM_CANCEL,
+            'catatan' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $updated = BookingService::recordUserConfirmation(
+                $ticket,
+                $actor,
+                $validated['confirmation_type'],
+                $validated['catatan'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $msg = $validated['confirmation_type'] === BookingService::USER_CONFIRM_CANCEL
+            ? 'Informasi pembatalan berhasil dikirim ke petugas / Admin GA dan Superadmin.'
+            : 'Konfirmasi pemakaian berhasil dikirim ke petugas / Admin GA dan Superadmin.';
+
+        return response()->json([
+            'success' => true,
+            'message' => $msg,
+            'data' => $this->formatTicket($updated, $actor),
         ], 200);
     }
 

@@ -24,6 +24,7 @@ import { TicketChatBox } from '@/Components/TicketChatBox';
 import { CsatDialog } from '@/Components/CsatDialog';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
 import { EquipmentLoanCard } from '@/Components/EquipmentLoanCard';
+import { BookingConfirmationSection } from '@/Components/BookingConfirmationSection';
 import ImageEditorModal from '@/Components/FormBuilder/ImageEditorModal';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/Components/ui/tabs';
 import { useTicketRealtime } from '@/hooks/useTicketRealtime';
@@ -572,26 +573,33 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                </span>
              </CardTitle>
            </CardHeader>
-           <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-sm">
-             <div className="space-y-1">
-               <p className="font-semibold text-slate-900">
-                 {ticket.booking.nama_aset} ({ticket.booking.tipe})
-               </p>
-               <p className="text-xs text-slate-600">
-                 Jadwal: {bookingSummary?.waktu || `${formatDateId(ticket.booking.tanggal_mulai)} s/d ${formatDateId(ticket.booking.tanggal_selesai)}`}
-               </p>
+           <CardContent className="space-y-3 text-sm">
+             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+               <div className="space-y-1">
+                 <p className="font-semibold text-slate-900">
+                   {ticket.booking.nama_aset} ({ticket.booking.tipe})
+                 </p>
+                 <p className="text-xs text-slate-600">
+                   Jadwal: {bookingSummary?.waktu || `${formatDateId(ticket.booking.tanggal_mulai)} s/d ${formatDateId(ticket.booking.tanggal_selesai)}`}
+                 </p>
+               </div>
+               {canFinishBookingEarly && (
+                 <Button
+                   type="button"
+                   size="sm"
+                   className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
+                   onClick={() => setShowFinishBookingConfirm(true)}
+                 >
+                   <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                   Selesaikan Pemakaian Ruangan
+                 </Button>
+               )}
              </div>
-             {canFinishBookingEarly && (
-               <Button
-                 type="button"
-                 size="sm"
-                 className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
-                 onClick={() => setShowFinishBookingConfirm(true)}
-               >
-                 <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                 Selesaikan Pemakaian Ruangan
-               </Button>
-             )}
+             <BookingConfirmationSection
+               bookingSummary={bookingSummary}
+               confirmPostUrl={route('tiket.konfirmasi-booking', ticket.id)}
+               assetName={ticket.booking.nama_aset}
+             />
            </CardContent>
          </Card>
        )}

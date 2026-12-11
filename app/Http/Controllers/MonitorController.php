@@ -139,6 +139,9 @@ class MonitorController extends Controller
                     'can_finish_early' => $viewer !== null
                         && $activeBooking->ticket !== null
                         && BookingService::canFinishEarly($activeBooking->ticket, $viewer, $now),
+                    'user_confirmation_status' => $activeBooking->user_confirmation_status,
+                    'user_confirmation_label' => BookingService::confirmationLabel($activeBooking->user_confirmation_status),
+                    'user_confirmation_note' => $activeBooking->user_confirmation_note,
                     'ticket_url' => $ticketUrl($activeBooking->ticket),
                 ];
             }
@@ -160,6 +163,10 @@ class MonitorController extends Controller
                     'user' => $userStr,
                     'waktu' => $formatWaktu($upcomingBooking->tanggal_mulai, $upcomingBooking->tanggal_selesai),
                     'booking_id' => $upcomingBooking->id,
+                    'ticket_id' => $upcomingBooking->ticket_id,
+                    'user_confirmation_status' => $upcomingBooking->user_confirmation_status,
+                    'user_confirmation_label' => BookingService::confirmationLabel($upcomingBooking->user_confirmation_status),
+                    'user_confirmation_note' => $upcomingBooking->user_confirmation_note,
                     'ticket_url' => $ticketUrl($upcomingBooking->ticket),
                 ];
             }

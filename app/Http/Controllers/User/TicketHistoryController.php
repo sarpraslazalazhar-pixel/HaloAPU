@@ -731,6 +731,40 @@ class TicketHistoryController extends Controller
             : redirect()->back()->with('success', $msg);
     }
 
+    public function confirmBooking(Request $request, Ticket $ticket)
+    {
+        $user = auth()->user();
+        if (! $user || ! BookingService::isTicketRequester($ticket, $user)) {
+            abort(403, 'Hanya pembuat pengajuan yang dapat mengirim konfirmasi pemakaian atau pembatalan.');
+        }
+
+        $validated = $request->validate([
+            'confirmation_type' => 'required|string|in:'.BookingService::USER_CONFIRM_USE.','.BookingService::USER_CONFIRM_CANCEL,
+            'catatan' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            BookingService::recordUserConfirmation(
+                $ticket,
+                $user,
+                $validated['confirmation_type'],
+                $validated['catatan'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            return $request->expectsJson()
+                ? response()->json(['message' => $e->getMessage()], 422)
+                : redirect()->back()->with('error', $e->getMessage());
+        }
+
+        $msg = $validated['confirmation_type'] === BookingService::USER_CONFIRM_CANCEL
+            ? 'Informasi pembatalan berhasil dikirim ke petugas / Admin GA dan Superadmin.'
+            : 'Konfirmasi pemakaian berhasil dikirim ke petugas / Admin GA dan Superadmin.';
+
+        return $request->expectsJson()
+            ? response()->json(['success' => true, 'message' => $msg])
+            : redirect()->back()->with('success', $msg);
+    }
+
     public function kembalikanAlat(Request $request, Ticket $ticket)
     {
         if ((int) $ticket->user_id !== (int) auth()->id()) {

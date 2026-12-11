@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
-import { Car, DoorOpen, User, Clock, Grid3X3, CalendarDays, ExternalLink, CheckCircle2 } from 'lucide-react';
+import { Car, DoorOpen, User, Clock, Grid3X3, CalendarDays, ExternalLink, CheckCircle2, AlertTriangle } from 'lucide-react';
 import MonitorCalendar from '@/Components/MonitorCalendar';
 
 interface AssetData {
@@ -18,6 +18,9 @@ interface AssetData {
   booking_id: number | null;
   ticket_id?: number | null;
   can_finish_early?: boolean;
+  user_confirmation_status?: string | null;
+  user_confirmation_label?: string | null;
+  user_confirmation_note?: string | null;
   ticket_url?: string | null;
 }
 
@@ -161,6 +164,30 @@ export default function MonitorGrid({ assets = [], calendarData = [], lastUpdate
                 <Clock className="h-4 w-4 text-muted-foreground" />
                 <span>{asset.waktu}</span>
               </div>
+              {asset.user_confirmation_label && (
+                <div className="pt-1 space-y-1">
+                  <Badge
+                    variant="outline"
+                    className={`gap-1 text-[11px] font-medium ${
+                      asset.user_confirmation_status === 'confirmed_cancel'
+                        ? 'border-amber-300 bg-amber-50 text-amber-900'
+                        : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                    }`}
+                  >
+                    {asset.user_confirmation_status === 'confirmed_cancel' ? (
+                      <AlertTriangle className="h-3 w-3 text-amber-600" />
+                    ) : (
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    )}
+                    <span>{asset.user_confirmation_label}</span>
+                  </Badge>
+                  {asset.user_confirmation_note && (
+                    <p className="text-[11px] text-slate-600 line-clamp-2">
+                      {asset.user_confirmation_note}
+                    </p>
+                  )}
+                </div>
+              )}
               {asset.ticket_url && (
                 <div className="flex items-center gap-2 pt-1 font-medium text-blue-700">
                   <ExternalLink className="h-4 w-4" />

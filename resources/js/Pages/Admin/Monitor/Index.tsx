@@ -14,6 +14,9 @@ interface AssetData {
   booking_id: number | null;
   ticket_id?: number | null;
   can_finish_early?: boolean;
+  user_confirmation_status?: string | null;
+  user_confirmation_label?: string | null;
+  user_confirmation_note?: string | null;
   ticket_url?: string | null;
 }
 

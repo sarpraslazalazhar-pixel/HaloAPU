@@ -152,6 +152,18 @@ const actionConfigMap = {
     badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
     nodeBg: 'bg-emerald-500',
   },
+  booking_confirm_use: {
+    label: 'Konfirmasi Pemakaian dari Pemohon',
+    icon: CheckCircle2,
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    nodeBg: 'bg-emerald-500',
+  },
+  booking_confirm_cancel: {
+    label: 'Info Pembatalan dari Pemohon',
+    icon: AlertTriangle,
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-200',
+    nodeBg: 'bg-amber-500',
+  },
 } satisfies Record<string, ActionConfig>;
 
 const getActionConfig = (aksi: string): ActionConfig => {

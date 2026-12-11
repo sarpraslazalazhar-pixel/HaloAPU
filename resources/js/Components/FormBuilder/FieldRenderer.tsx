@@ -2,6 +2,7 @@ import React, { useId, useState } from 'react';
 import { FormField } from '@/types';
 import { CheckCircle2, Edit2 } from 'lucide-react';
 import ImageEditorModal from './ImageEditorModal';
+import { fitEditedAttachment, LocalAttachmentImage } from '@/lib/localAttachment';
 import { getDateFieldBounds, getDateFieldRangeMode, parseStrictDateInput } from '@/lib/dateFieldBounds';
 
 interface FieldRendererProps {
@@ -37,6 +38,7 @@ export default function FieldRenderer({
 
  const [editorOpen, setEditorOpen] = useState(false);
  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
+ const [imageEditWarning, setImageEditWarning] = useState('');
 
  const renderInput = () => {
  switch (field.tipe_field) {
@@ -291,20 +293,23 @@ export default function FieldRenderer({
  accept={field.tipe_field === 'upload_gambar' ? 'image/*' : undefined}
  onChange={e => {
  const file = e.target.files?.[0] || null;
+ setImageEditWarning('');
 
  if (field.tipe_field === 'upload_gambar' && file && file.type.startsWith('image/')) {
  setSelectedImageFile(file);
  setEditorOpen(true);
+ e.target.value = '';
  } else {
  onChange(field.id, file);
  }
  }}
  required={field.wajib && !value}
  />
+ {imageEditWarning && <p role="status" className="text-red-600 text-xs">{imageEditWarning}</p>}
  {field.tipe_field === 'upload_gambar' && value instanceof File && (
  <div className="mt-2 flex items-center gap-3 p-3 border rounded-lg bg-gray-50">
  <div className="w-16 h-16 rounded-md bg-gray-200 overflow-hidden flex items-center justify-center shrink-0">
- <img src={URL.createObjectURL(value)} alt="Preview" className="w-full h-full object-cover" />
+ <LocalAttachmentImage file={value} alt="Preview" className="w-full h-full object-cover" />
  </div>
  <div className="flex-1 min-w-0">
  <p className="text-sm font-medium text-gray-700 truncate">{value.name}</p>
@@ -385,10 +390,31 @@ export default function FieldRenderer({
  {selectedImageFile && (
  <ImageEditorModal
  isOpen={editorOpen}
- onClose={() => setEditorOpen(false)}
+ onClose={() => {
+ setEditorOpen(false);
+
+ if (!(value instanceof File)) {
+ onChange(field.id, selectedImageFile);
+ }
+ }}
  imageFile={selectedImageFile}
- onSave={(editedFile) => {
- onChange(field.id, editedFile);
+ onSave={async (editedFile) => {
+ let finalFile: File | null = null;
+
+ try {
+ finalFile = await fitEditedAttachment(editedFile);
+ } catch {
+ finalFile = null;
+ }
+
+ if (finalFile) {
+ setImageEditWarning('');
+ onChange(field.id, finalFile);
+ } else {
+ setImageEditWarning(`Edit ${editedFile.name} melebihi 3MB. Menggunakan gambar asli.`);
+ onChange(field.id, selectedImageFile);
+ }
+
  setEditorOpen(false);
  }}
  />

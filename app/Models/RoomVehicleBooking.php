@@ -14,11 +14,16 @@ class RoomVehicleBooking extends Model
         'tanggal_mulai',
         'tanggal_selesai',
         'status',
+        'user_confirmation_status',
+        'user_confirmation_note',
+        'user_confirmed_at',
+        'user_confirmed_by_name',
     ];
 
     protected $casts = [
         'tanggal_mulai' => 'datetime',
         'tanggal_selesai' => 'datetime',
+        'user_confirmed_at' => 'datetime',
     ];
 
     public function ticket(): BelongsTo

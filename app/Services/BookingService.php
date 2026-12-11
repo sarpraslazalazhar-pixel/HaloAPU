@@ -8,11 +8,16 @@ use App\Models\SubUnit;
 use App\Models\Ticket;
 use App\Models\TicketLog;
 use App\Models\User;
+use App\Notifications\BookingUserConfirmationNotification;
 use Carbon\Carbon;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
@@ -21,6 +26,8 @@ class BookingService
     public const INACTIVE_BOOKING_STATUSES = ['reject', 'dibatalkan', 'selesai'];
     public const APPROVED_BOOKING_STATUSES = ['on_proses', 'disetujui', 'solve'];
     public const APPROVED_TICKET_STATUSES = ['on_proses', 'solve', 'selesai'];
+    public const USER_CONFIRM_USE = 'confirmed_use';
+    public const USER_CONFIRM_CANCEL = 'confirmed_cancel';
 
     public static function isRoomBooking(?RoomVehicleBooking $booking): bool
     {
@@ -29,6 +36,264 @@ class BookingService
         }
 
         return str_contains(strtolower(trim((string) $booking->tipe)), 'ruang');
+    }
+
+    public static function isRoomOrVehicleBooking(?RoomVehicleBooking $booking, ?Ticket $ticket = null): bool
+    {
+        if (! $booking) {
+            return false;
+        }
+
+        if ($ticket !== null && EquipmentLoanService::isLoanTicket($ticket) && ! self::isRoomBooking($booking)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    public static function isTicketRequester(Ticket $ticket, User|Admin $actor): bool
+    {
+        if ($actor instanceof User) {
+            return $ticket->isOwnedByUser($actor);
+        }
+
+        return $ticket->isSubmittedBy($actor);
+    }
+
+    public static function canActorConfirmUse(Ticket $ticket, User|Admin $actor, ?Carbon $now = null): bool
+    {
+        $now ??= Carbon::now();
+        $ticket->loadMissing(['booking', 'subUnit']);
+        $booking = $ticket->booking;
+
+        if (! $booking || ! self::isRoomOrVehicleBooking($booking, $ticket)) {
+            return false;
+        }
+
+        if (! self::isTicketRequester($ticket, $actor)) {
+            return false;
+        }
+
+        if (in_array(strtolower((string) $booking->status), self::INACTIVE_BOOKING_STATUSES, true)) {
+            return false;
+        }
+
+        if (in_array(strtolower((string) $ticket->status), ['reject', 'dibatalkan'], true)) {
+            return false;
+        }
+
+        if (! self::isBookingApproved($ticket, $booking)) {
+            return false;
+        }
+
+        if (! $booking->tanggal_selesai) {
+            return false;
+        }
+
+        return Carbon::parse($booking->tanggal_selesai)->gt($now);
+    }
+
+    public static function canActorConfirmCancel(Ticket $ticket, User|Admin $actor, ?Carbon $now = null): bool
+    {
+        $now ??= Carbon::now();
+        $ticket->loadMissing(['booking', 'subUnit']);
+        $booking = $ticket->booking;
+
+        if (! $booking || ! self::isRoomOrVehicleBooking($booking, $ticket)) {
+            return false;
+        }
+
+        if (! self::isTicketRequester($ticket, $actor)) {
+            return false;
+        }
+
+        if (in_array(strtolower((string) $booking->status), self::INACTIVE_BOOKING_STATUSES, true)) {
+            return false;
+        }
+
+        if (in_array(strtolower((string) $ticket->status), ['reject', 'dibatalkan'], true)) {
+            return false;
+        }
+
+        if (! $booking->tanggal_selesai) {
+            return false;
+        }
+
+        return Carbon::parse($booking->tanggal_selesai)->gt($now);
+    }
+
+    public static function confirmationLabel(?string $status): ?string
+    {
+        return match ($status) {
+            self::USER_CONFIRM_USE => 'Terkonfirmasi Dipakai',
+            self::USER_CONFIRM_CANCEL => 'Info Batal dari User',
+            default => null,
+        };
+    }
+
+    /**
+     * Kumpulkan penerima notifikasi konfirmasi booking:
+     * operator tertugas, admin unit & sub-unit kendaraan/ruangan (Admin GA), serta Superadmin.
+     *
+     * @return Collection<int, Admin>
+     */
+    public static function resolveBookingNotificationRecipients(Ticket $ticket, User|Admin $actor): Collection
+    {
+        $ticket->loadMissing('subUnit');
+        $unitId = $ticket->unit_id ?? $ticket->subUnit?->unit_id;
+        $subUnitId = $ticket->sub_unit_id;
+        $assignedAdminId = $ticket->assigned_admin_id;
+
+        return Admin::query()
+            ->where(function (Builder $q) use ($assignedAdminId, $unitId, $subUnitId): void {
+                if ($assignedAdminId !== null) {
+                    $q->orWhere('id', $assignedAdminId);
+                }
+
+                if ($unitId !== null) {
+                    $q->orWhereHas('units', fn (Builder $uq) => $uq->where('units.id', $unitId));
+                }
+
+                if ($subUnitId !== null) {
+                    $q->orWhereHas('subUnits', fn (Builder $sq) => $sq->where('sub_units.id', $subUnitId));
+                }
+
+                $q->orWhereHas('roles', fn (Builder $rq) => $rq->whereIn('name', [
+                    'superadmin',
+                    'Super Admin',
+                    'super_admin',
+                    'Superadmin',
+                ]))->orWhereRaw('LOWER(username) LIKE ?', ['%superadmin%']);
+            })
+            ->when($actor instanceof Admin, fn (Builder $q) => $q->where('id', '!=', $actor->id))
+            ->get()
+            ->unique('id')
+            ->values();
+    }
+
+    public static function recordUserConfirmation(
+        Ticket $ticket,
+        User|Admin $actor,
+        string $confirmationType,
+        ?string $catatan = null,
+    ): Ticket {
+        if (! in_array($confirmationType, [self::USER_CONFIRM_USE, self::USER_CONFIRM_CANCEL], true)) {
+            throw new InvalidArgumentException('Jenis konfirmasi booking tidak valid.');
+        }
+
+        $actorName = $actor->name ?: $actor->username;
+        $note = filled($catatan) ? trim((string) $catatan) : null;
+
+        /** @var array{ticket: Ticket, booking: RoomVehicleBooking} $result */
+        $result = DB::transaction(function () use ($ticket, $actor, $actorName, $confirmationType, $note): array {
+            $locked = Ticket::query()
+                ->lockForUpdate()
+                ->with(['booking', 'subUnit.unit', 'user', 'createdByAdmin'])
+                ->findOrFail($ticket->id);
+
+            $booking = $locked->booking;
+            if (! $booking) {
+                throw new InvalidArgumentException('Tiket ini tidak memiliki jadwal peminjaman ruangan/kendaraan.');
+            }
+
+            if (! self::isRoomOrVehicleBooking($booking, $locked)) {
+                throw new InvalidArgumentException('Konfirmasi ini hanya berlaku untuk peminjaman ruangan atau kendaraan.');
+            }
+
+            if (! self::isTicketRequester($locked, $actor)) {
+                throw new InvalidArgumentException('Hanya pembuat pengajuan yang dapat mengirim konfirmasi pemakaian atau pembatalan.');
+            }
+
+            if (in_array(strtolower((string) $booking->status), self::INACTIVE_BOOKING_STATUSES, true)
+                || in_array(strtolower((string) $locked->status), ['reject', 'dibatalkan'], true)) {
+                throw new InvalidArgumentException('Jadwal peminjaman ini sudah selesai atau dibatalkan.');
+            }
+
+            $now = Carbon::now();
+            $end = Carbon::parse($booking->tanggal_selesai);
+            if ($now->gte($end)) {
+                throw new InvalidArgumentException('Masa jadwal peminjaman ini telah berakhir.');
+            }
+
+            if ($confirmationType === self::USER_CONFIRM_USE && ! self::isBookingApproved($locked, $booking)) {
+                throw new InvalidArgumentException('Peminjaman belum disetujui sehingga pemakaian belum dapat dikonfirmasi.');
+            }
+
+            $booking->update([
+                'user_confirmation_status' => $confirmationType,
+                'user_confirmation_note' => $note,
+                'user_confirmed_at' => $now,
+                'user_confirmed_by_name' => $actorName,
+            ]);
+
+            $start = Carbon::parse($booking->tanggal_mulai);
+            $waktu = $start->isSameDay($end)
+                ? $start->format('d M Y, H:i').' - '.$end->format('H:i')
+                : $start->format('d M Y, H:i').' - '.$end->format('d M Y, H:i');
+            $jenis = str_contains(strtolower((string) $booking->tipe), 'kendaraan') ? 'kendaraan' : 'ruangan';
+
+            if ($confirmationType === self::USER_CONFIRM_CANCEL) {
+                $aksi = 'booking_confirm_cancel';
+                $logCatatan = "Pemohon ({$actorName}) menginformasikan pembatalan {$jenis} {$booking->nama_aset} (jadwal {$waktu}).";
+                if ($note !== null) {
+                    $logCatatan .= " — Alasan: {$note}";
+                }
+            } else {
+                $aksi = 'booking_confirm_use';
+                $logCatatan = "Pemohon ({$actorName}) mengonfirmasi pemakaian {$jenis} {$booking->nama_aset} (jadwal {$waktu}).";
+                if ($note !== null) {
+                    $logCatatan .= " — Catatan: {$note}";
+                }
+            }
+
+            TicketLog::create([
+                'ticket_id' => $locked->id,
+                'admin_id' => $actor instanceof Admin ? $actor->id : null,
+                'aksi' => $aksi,
+                'catatan' => $logCatatan,
+                'timestamp' => $now,
+            ]);
+
+            $freshTicket = $locked->fresh([
+                'subUnit.formFields',
+                'subUnit.unit',
+                'user',
+                'createdByAdmin',
+                'assignedAdmin',
+                'diserahkanOlehAdmin:id,name,username',
+                'penerimaAlatUser:id,name,username',
+                'diterimaKembaliOlehAdmin:id,name,username',
+                'logs.attachments',
+                'logs.admin:id,name,username',
+                'booking',
+                'slaTracking',
+            ]);
+
+            return [
+                'ticket' => $freshTicket,
+                'booking' => $freshTicket->booking ?? $booking,
+            ];
+        });
+
+        $updated = $result['ticket'];
+        $booking = $result['booking'];
+
+        $ticket->setRawAttributes($updated->getAttributes(), true);
+        $ticket->setRelations($updated->getRelations());
+
+        try {
+            $recipients = self::resolveBookingNotificationRecipients($updated, $actor);
+            if ($recipients->isNotEmpty()) {
+                Notification::send(
+                    $recipients,
+                    new BookingUserConfirmationNotification($updated, $booking, $confirmationType, $actorName, $note)
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mengirim notifikasi konfirmasi booking user: '.$e->getMessage());
+        }
+
+        return $updated;
     }
 
     public static function isBookingApproved(Ticket $ticket, RoomVehicleBooking $booking): bool
@@ -211,6 +476,13 @@ class BookingService
             'is_room' => self::isRoomBooking($booking),
             'is_active_now' => ! $isInactive && $start->lte($now) && $end->gt($now),
             'can_finish_early' => $viewer !== null && self::canFinishEarly($ticket, $viewer, $now),
+            'user_confirmation_status' => $booking->user_confirmation_status,
+            'user_confirmation_label' => self::confirmationLabel($booking->user_confirmation_status),
+            'user_confirmation_note' => $booking->user_confirmation_note,
+            'user_confirmed_at' => $booking->user_confirmed_at?->toIso8601String(),
+            'user_confirmed_by' => $booking->user_confirmed_by_name,
+            'can_confirm_use' => $viewer !== null && self::canActorConfirmUse($ticket, $viewer, $now),
+            'can_confirm_cancel' => $viewer !== null && self::canActorConfirmCancel($ticket, $viewer, $now),
         ];
     }
 

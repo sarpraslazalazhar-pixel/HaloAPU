@@ -2,20 +2,16 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Admin;
 use App\Models\User;
+use App\Services\AccountDeviceService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Rejects accounts that were deactivated after their session/token was issued.
- *
- * Web sessions carry `user_session_version`; a mismatch (or a deactivated
- * account) ends only the `web` guard so an admin session on the same browser
- * keeps working. Bearer tokens are checked per request because revocation
- * alone cannot stop an in-flight token.
- */
+/** Menolak sesi yang diterbitkan sebelum akun dinonaktifkan atau sandi diubah. */
 class EnsureUserAccountActive
 {
     public function handle(Request $request, Closure $next, string $mode = 'web'): Response
@@ -32,7 +28,29 @@ class EnsureUserAccountActive
                 ], 401);
             }
 
+            $token = $user?->currentAccessToken();
+            if ($token instanceof PersonalAccessToken && $token->name === 'mobile-app-token'
+                && $token->account_device_id === null && AccountDeviceService::lockApplies($user)) {
+                $token->delete();
+
+                return response()->json([
+                    'message' => 'Sesi perangkat telah berakhir. Silakan masuk kembali.',
+                    'error_code' => 'DEVICE_REQUIRED',
+                ], 401);
+            }
+
             return $next($request);
+        }
+
+        $adminGuard = Auth::guard('admin');
+        $admin = $adminGuard->user();
+        if ($admin instanceof Admin && ! $this->hasCurrentVersion($request, 'admin_session_version', (int) $admin->session_version)) {
+            $adminGuard->logoutCurrentDevice();
+            $request->session()->forget('admin_session_version');
+
+            if ($request->is('admin', 'admin/*')) {
+                return $this->reject($request, false);
+            }
         }
 
         $guard = Auth::guard('web');
@@ -42,21 +60,8 @@ class EnsureUserAccountActive
             return $next($request);
         }
 
-        if ($user->is_active) {
-            $hasVersion = $request->session()->has('user_session_version');
-            $expectedVersion = (int) $request->session()->get('user_session_version', 0);
-
-            // Sessions created before this column existed (version 0) or restored
-            // via a valid remember-me cookie adopt the user's current version.
-            if (! $hasVersion && ((int) $user->session_version === 0 || $guard->viaRemember())) {
-                $request->session()->put('user_session_version', (int) $user->session_version);
-
-                return $next($request);
-            }
-
-            if ($hasVersion && (int) $user->session_version === $expectedVersion) {
-                return $next($request);
-            }
+        if ($user->is_active && $this->hasCurrentVersion($request, 'user_session_version', (int) $user->session_version)) {
+            return $next($request);
         }
 
         $guard->logoutCurrentDevice();
@@ -67,12 +72,27 @@ class EnsureUserAccountActive
             return $next($request);
         }
 
-        // Route auth middleware may already have run, so this middleware owns
-        // the rejection for the browser as well.
+        return $this->reject($request, ! $user->is_active);
+    }
+
+    private function hasCurrentVersion(Request $request, string $key, int $version): bool
+    {
+        $session = $request->session();
+        if (! $session->has($key) && $version === 0) {
+            $session->put($key, $version);
+        }
+
+        return (int) $session->get($key, -1) === $version;
+    }
+
+    private function reject(Request $request, bool $inactive): Response
+    {
         if ($request->expectsJson() || $request->is('broadcasting/*') || $request->is('push/*')) {
             return response()->json([
-                'message' => 'Akun tidak aktif. Hubungi admin untuk mengaktifkannya kembali.',
-                'error_code' => 'ACCOUNT_INACTIVE',
+                'message' => $inactive
+                    ? 'Akun tidak aktif. Hubungi admin untuk mengaktifkannya kembali.'
+                    : 'Sesi Anda telah berakhir. Silakan masuk kembali.',
+                'error_code' => $inactive ? 'ACCOUNT_INACTIVE' : 'SESSION_EXPIRED',
             ], 401);
         }
 

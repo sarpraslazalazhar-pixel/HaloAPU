@@ -35,6 +35,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
+import { TICKET_ATTACHMENT_ACCEPT } from '@/lib/localAttachment';
 import { ArrowLeft, Copy, GripVertical, Paperclip, Plus, Trash2 } from 'lucide-react';
 
 export interface BulkSubUnitOption {
@@ -1099,10 +1100,8 @@ export function BulkTicketBoard({
                       type="file"
                       className="w-full"
                       accept={openTargetField?.tipe_field === 'upload_gambar'
-                        ? 'image/*'
-                        : openTargetField
-                          ? '.jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.csv'
-                          : 'image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv'}
+                        ? '.jpg,.jpeg,.png,.webp'
+                        : TICKET_ATTACHMENT_ACCEPT}
                       aria-invalid={dialogAttempted && !!openRowErrors.attachment}
                       onChange={event => {
                         const file = event.target.files?.[0] ?? null;

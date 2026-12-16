@@ -25,10 +25,9 @@ $app = require_once __DIR__.'/../../haloapu/bootstrap/app.php';
 
 **B. Upload seluruh aplikasi ke docroot** dan biarkan `.htaccess` root
 mengarahkan ke `public/` (repo ini sudah punya). Cara ini paling mudah diunggah,
-tapi seluruh kode (termasuk `.env`) berada di dalam docroot — pastikan
-`.htaccess` root benar-benar aktif. Repo sudah memblokir `.env`, `.git`,
-`composer.json`, dan `phpunit.xml`, tapi folder `app/`, `vendor/`, dan
-`storage/` tetap bisa diakses lewat URL langsung. **Opsi A lebih aman.**
+tetapi kode aplikasi berada di dalam docroot. Pastikan aturan `.htaccess` aktif
+dan `app/`, `vendor/`, serta `storage/app/` tidak dapat diakses langsung. Utamakan
+opsi A agar perlindungan tidak bergantung pada aturan rewrite.
 
 Kalau memakai opsi A, jalankan `php artisan storage:link` supaya `public/storage`
 mengarah ke `storage/app/public`.
@@ -37,6 +36,20 @@ Jalankan `npm run build` dari root proyek sebelum mengunggah rilis. Unggah
 `public/build/` (termasuk `manifest.json`) bersama kode Laravel dari rilis yang
 sama. Jika rilis menambah migrasi, jalankan `php artisan migrate --force` di
 hosting sebelum membuka rilis untuk pengguna.
+
+Untuk rilis keamanan lampiran, cadangkan database dan direktori `storage/`,
+aktifkan maintenance, lalu jalankan `php artisan attachments:privatize` setelah
+deploy kode dan migrasi. Periksa pesan berkas hilang atau konflik sebelum membuka
+aplikasi. Berkas internal harus berada di `storage/app/private/attachments`,
+bukan di bawah `public/storage`. Bersihkan cache CDN/proxy lama untuk URL lampiran
+publik. URL lampiran SPARC yang baru memerlukan autentikasi integrasi.
+
+Untuk rilis perbaikan SLA prioritas legacy (tiket aktif maupun yang sudah selesai),
+cadangkan database lalu jalankan `php artisan sla:repair-legacy-priority --dry-run`
+terlebih dahulu untuk meninjau daftar perubahan sebelum mengeksekusi
+`php artisan sla:repair-legacy-priority` (gunakan `--ticket=<id>` bila perlu
+memaksa hitung ulang tiket tertentu yang prioritasnya sudah terlanjur diubah ke
+`Sedang`).
 
 ## 1. `.env` produksi
 
@@ -78,13 +91,17 @@ Satu baris itu menjalankan semua jadwal di `routes/console.php`:
 
 | Perintah | Frekuensi | Guna |
 |---|---|---|
+| `tickets:work-hours` | tiap menit (`withoutOverlapping(5)`) | mengelola jeda & pemulihan tiket sesuai jam kerja operasional |
 | `sla:check` | tiap menit | menandai pelanggaran & mengirim pengingat SLA |
-| `booking:schedule-check` | tiap menit | status peminjaman aset |
-| `reminder:booking` | 07:00 | pengingat jadwal |
-| `reminder:pending` | 08:30 | pengingat tiket tertunda |
-| `reminder:csat` | 09:00 | pengingat rating |
-| `reminder:snooze-check` | tiap 5 menit | membangunkan notifikasi snooze |
-| `tickets:auto-solve` | tiap jam | menutup tiket yang selesai otomatis |
+| `booking:schedule-check` | tiap menit | memperbarui status peminjaman ruang & kendaraan |
+| `pulse:check --once` | tiap menit | merekam metrik sistem Laravel Pulse |
+| `reminder:booking` | harian `07:00` | mengirim pengingat jadwal peminjaman ruang/kendaraan |
+| `ai:briefing --period=daily` | hari kerja `08:05` (`withoutOverlapping(10)`) | membuat & mengirim briefing operasional AI harian |
+| `ai:briefing --period=weekly` | Senin `08:15` (`withoutOverlapping(10)`) | membuat & mengirim briefing operasional AI mingguan |
+| `reminder:pending` | harian `08:30` | mengirim pengingat tiket berstatus pending terlalu lama |
+| `reminder:csat` | harian `09:00` | mengirim pengingat pengisian survei kepuasan (CSAT) |
+| `tickets:auto-solve` | tiap jam | menutup otomatis tiket menunggu persetujuan melewati batas jam |
+| `publications:sync-external` | tiap jam (`withoutOverlapping(15)`) | sinkronisasi publikasi eksternal & pencocokan alias penulis |
 
 Verifikasi setelah menambah cron:
 

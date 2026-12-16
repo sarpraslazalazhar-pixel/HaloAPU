@@ -111,7 +111,7 @@ class ReadTicketAttachmentTool implements AiToolInterface
         $originalName = (string) ($attachment->original_name ?: basename((string) $attachment->file_path));
 
         try {
-            $fullPath = DocumentContentService::resolvePublicPath((string) $attachment->file_path);
+            $fullPath = DocumentContentService::resolveAttachmentPath((string) $attachment->file_path);
             $extracted = DocumentContentService::extractTextForAi($fullPath, $originalName, $attachment->mime_type);
         } catch (Throwable $e) {
             return new AiToolResult([

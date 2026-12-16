@@ -35,3 +35,28 @@ export function formatTicketId(id: string | number | null | undefined): string {
 
  return str;
 }
+
+const PRIORITY_LABELS = [
+ ['urgen', 'Urgen'],
+ ['urgent', 'Urgen'],
+ ['tinggi', 'Tinggi'],
+ ['high', 'Tinggi'],
+ ['sedang', 'Sedang'],
+ ['normal', 'Sedang'],
+ ['medium', 'Sedang'],
+ ['rendah', 'Rendah'],
+ ['low', 'Rendah'],
+] as const;
+
+export function normalizePriorityLabel(priority: string | null | undefined): string {
+ const clean = String(priority ?? '').trim();
+
+ if (!clean) {
+  return 'Sedang';
+ }
+
+ const key = clean.toLowerCase();
+ const matched = PRIORITY_LABELS.find(([alias]) => alias === key);
+
+ return matched ? matched[1] : clean;
+}

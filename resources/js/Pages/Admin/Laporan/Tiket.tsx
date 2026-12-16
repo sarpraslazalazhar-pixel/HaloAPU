@@ -9,7 +9,7 @@ import SlaBadge from '@/Components/SlaBadge';
 import { Pagination } from '@/Components/Pagination';
 import { Eye, Folder, Clock, Hourglass, CheckCircle, XCircle, Ban, Printer, Download, Filter, Search, X } from 'lucide-react';
 import LazyECharts from '@/Components/Charts/LazyECharts';
-import { formatTicketId } from '@/lib/utils';
+import { formatTicketId, normalizePriorityLabel } from '@/lib/utils';
 import { DateRangePicker } from '@/Components/ui/date-range-picker';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import { Input } from '@/Components/ui/input';
@@ -279,7 +279,7 @@ export default function LaporanTiket({
 
  return (
  <SlaBadge
- priority={t.priority || 'low'}
+ priority={normalizePriorityLabel(t.priority)}
  isBreached={sla.is_response_breached || sla.is_resolution_breached}
  deadline={sla.sla_resolution_deadline}
  resolutionStartsAt={sla.sla_resolution_starts_at}

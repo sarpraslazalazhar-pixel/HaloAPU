@@ -3,7 +3,9 @@ import type { DzikirItem, DzikirPeriod } from '@/types/ibadah';
 export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   {
     id: 1,
-    title: "Ta'awudz",
+    title: "Ta'awudz (Berlindung dari Setan)",
+    shortTitle: "Ta'awudz",
+    category: 'Perlindungan',
     periodScope: 'both',
     targetCount: 1,
     arabicPagi: 'أَعُوذُ بِاللَّهِ مِنَ الشَّيْطَانِ الرَّجِيمِ',
@@ -15,6 +17,8 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   {
     id: 2,
     title: 'Ayat Kursi (QS. Al-Baqarah: 255)',
+    shortTitle: 'Ayat Kursi',
+    category: "Al-Qur'an",
     periodScope: 'both',
     targetCount: 1,
     arabicPagi:
@@ -29,7 +33,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 3,
-    title: 'Surah Al-Ikhlash',
+    title: 'Surat Al-Ikhlas',
+    shortTitle: 'Surat Al-Ikhlas',
+    category: "Al-Qur'an",
     periodScope: 'both',
     targetCount: 3,
     arabicPagi:
@@ -44,7 +50,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 4,
-    title: 'Surah Al-Falaq',
+    title: 'Surat Al-Falaq',
+    shortTitle: 'Surat Al-Falaq',
+    category: "Al-Qur'an",
     periodScope: 'both',
     targetCount: 3,
     arabicPagi:
@@ -59,7 +67,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 5,
-    title: 'Surah An-Naas',
+    title: 'Surat An-Nas',
+    shortTitle: 'Surat An-Nas',
+    category: "Al-Qur'an",
     periodScope: 'both',
     targetCount: 3,
     arabicPagi:
@@ -74,7 +84,11 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 6,
-    title: 'Ashbahnaa / Amsainaa wa Ashbahal Mulku Lillaah',
+    title: 'Doa Masuk Waktu Pagi & Perlindungan',
+    titlePetang: 'Doa Masuk Waktu Petang & Perlindungan',
+    shortTitle: 'Doa Masuk Pagi',
+    shortTitlePetang: 'Doa Masuk Petang',
+    category: 'Doa Masuk Waktu',
     periodScope: 'both',
     targetCount: 1,
     arabicPagi:
@@ -95,7 +109,11 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 7,
-    title: 'Allaahumma Bika Ashbahnaa / Amsainaa',
+    title: 'Doa Pertolongan di Waktu Pagi',
+    titlePetang: 'Doa Pertolongan di Waktu Petang',
+    shortTitle: 'Doa Pertolongan Pagi',
+    shortTitlePetang: 'Doa Pertolongan Petang',
+    category: 'Doa Harian',
     periodScope: 'both',
     targetCount: 1,
     arabicPagi: 'اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ، وَإِلَيْكَ النُّشُورُ.',
@@ -114,7 +132,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 8,
-    title: 'Sayyidul Istighfar',
+    title: 'Sayyidul Istighfar (Penghulu Istighfar)',
+    shortTitle: 'Sayyidul Istighfar',
+    category: 'Istighfar',
     periodScope: 'both',
     targetCount: 1,
     arabicPagi:
@@ -129,7 +149,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 9,
-    title: "Allaahumma 'Aafinii fii Badanii",
+    title: 'Doa Kesehatan Badan & Perlindungan dari Kekufuran',
+    shortTitle: 'Doa Kesehatan Badan',
+    category: 'Doa Perlindungan',
     periodScope: 'both',
     targetCount: 3,
     arabicPagi:
@@ -144,7 +166,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 10,
-    title: "Allaahumma Innii As-alukal 'Afwa wal 'Aafiyah",
+    title: 'Doa Ampunan & Keselamatan Dunia Akhirat',
+    shortTitle: 'Doa Keselamatan Dunia Akhirat',
+    category: 'Doa Keselamatan',
     periodScope: 'both',
     targetCount: 1,
     arabicPagi:
@@ -159,7 +183,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 11,
-    title: "Allaahumma 'Aalimal Ghaibi wasy-Syahaadah",
+    title: 'Doa Perlindungan dari Keburukan Diri & Setan',
+    shortTitle: 'Doa Perlindungan Diri & Setan',
+    category: 'Doa Perlindungan',
     periodScope: 'both',
     targetCount: 1,
     arabicPagi:
@@ -174,7 +200,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 12,
-    title: 'Bismillaahilladzii Laa Yadhurru',
+    title: 'Doa Perlindungan dari Segala Bahaya',
+    shortTitle: 'Doa Perlindungan dari Bahaya',
+    category: 'Doa Perlindungan',
     periodScope: 'both',
     targetCount: 3,
     arabicPagi:
@@ -189,7 +217,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 13,
-    title: 'Radhiitu Billaahi Rabbaa',
+    title: 'Doa Ridha kepada Allah, Islam & Nabi Muhammad ﷺ',
+    shortTitle: 'Doa Ridha Allah & Islam',
+    category: 'Ikrar Iman',
     periodScope: 'both',
     targetCount: 3,
     arabicPagi:
@@ -204,7 +234,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 14,
-    title: 'Yaa Hayyu Yaa Qayyuum Birahmatika Astaghiits',
+    title: 'Doa Memohon Pertolongan & Perbaikan Urusan',
+    shortTitle: 'Doa Perbaikan Urusan',
+    category: 'Doa Harian',
     periodScope: 'both',
     targetCount: 1,
     arabicPagi:
@@ -219,7 +251,11 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 15,
-    title: "Ashbahnaa / Amsainaa 'Alaa Fithratil Islaam",
+    title: 'Doa di Atas Fitrah Islam di Waktu Pagi',
+    titlePetang: 'Doa di Atas Fitrah Islam di Waktu Petang',
+    shortTitle: 'Doa Fitrah Islam Pagi',
+    shortTitlePetang: 'Doa Fitrah Islam Petang',
+    category: 'Ikrar Iman',
     periodScope: 'both',
     targetCount: 1,
     arabicPagi:
@@ -240,7 +276,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 16,
-    title: 'Subhaanallaahi wa Bihamdih',
+    title: 'Dzikir Tasbih & Tahmid',
+    shortTitle: 'Tasbih & Tahmid',
+    category: 'Dzikir & Tasbih',
     periodScope: 'both',
     targetCount: 100,
     arabicPagi: 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ.',
@@ -252,7 +290,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 17,
-    title: 'Laa Ilaaha Illallaahu Wahdahu Laa Syariika Lah',
+    title: 'Dzikir Tauhid & Kemahakuasaan Allah',
+    shortTitle: 'Dzikir Tauhid',
+    category: 'Dzikir Tauhid',
     periodScope: 'both',
     targetCount: 10,
     arabicPagi:
@@ -264,11 +304,14 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
     reference: 'HR. Al-Bukhari no. 3293, Muslim no. 2691, Abu Dawud no. 5077',
     virtue:
       "Barangsiapa membacanya 10 kali (atau 100 kali pada pagi hari), baginya pahala membebaskan budak dari anak keturunan Nabi Isma'il, dicatat baginya 10 kebaikan, dihapus 10 keburukan, diangkat 10 derajat, dan terjaga dari syaitan hingga petang atau pagi.",
-    countNote: 'Dibaca 10x pada pagi & petang (atau 100x di waktu pagi untuk keutamaan penuh dalam sehari)',
+    countNote: 'Dibaca 10x di waktu pagi (atau 100x untuk keutamaan penuh dalam sehari)',
+    countNotePetang: 'Dibaca 10x di waktu petang (keutamaan 100x khusus di waktu pagi)',
   },
   {
     id: 18,
-    title: "Subhaanallaahi wa Bihamdih 'Adada Khalqih",
+    title: 'Dzikir Tasbih Sejumlah Makhluk-Nya',
+    shortTitle: 'Tasbih Pagi',
+    category: 'Dzikir & Tasbih',
     periodScope: 'pagi',
     targetCount: 3,
     arabicPagi:
@@ -283,7 +326,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 19,
-    title: "Allaahumma Innii As-aluka 'Ilman Naafi'an",
+    title: 'Doa Memohon Ilmu Bermanfaat, Rezeki Halal & Amal Diterima',
+    shortTitle: 'Doa Ilmu & Rezeki',
+    category: 'Doa Pagi',
     periodScope: 'pagi',
     targetCount: 1,
     arabicPagi: 'اللَّهُمَّ إِنِّي أَسْأَلُكَ عِلْمًا نَافِعًا، وَرِزْقًا طَيِّبًا، وَعَمَلًا مُتَقَبَّلًا.',
@@ -296,7 +341,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 20,
-    title: 'Astaghfirullaaha wa Atuubu Ilaih',
+    title: 'Istighfar & Taubat Harian',
+    shortTitle: 'Istighfar & Taubat',
+    category: 'Istighfar',
     periodScope: 'both',
     targetCount: 100,
     arabicPagi: 'أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ.',
@@ -308,7 +355,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 21,
-    title: "A'uudzu Bikalimaatillaahit-Taammaati Min Syarri Maa Khalaq",
+    title: 'Doa Perlindungan dari Kejahatan Makhluk',
+    shortTitle: 'Doa Perlindungan Malam',
+    category: 'Doa Petang',
     periodScope: 'petang',
     targetCount: 3,
     arabicPagi: 'أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ.',
@@ -321,7 +370,9 @@ export const DZIKIR_YAZID_JAWAS: readonly DzikirItem[] = [
   },
   {
     id: 22,
-    title: "Allaahumma Shalli wa Sallim 'Alaa Nabiyyinaa Muhammad",
+    title: 'Shalawat kepada Nabi Muhammad ﷺ',
+    shortTitle: 'Shalawat Nabi',
+    category: 'Shalawat',
     periodScope: 'both',
     targetCount: 10,
     arabicPagi: 'اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَىٰ نَبِيِّنَا مُحَمَّدٍ.',
@@ -346,9 +397,12 @@ export function getDzikirItemsForPeriod(period: DzikirPeriod): DzikirItem[] {
 }
 
 export interface DzikirPeriodText {
+  title: string;
+  shortTitle: string;
   arabic: string;
   latin: string;
   translation: string;
+  countNote?: string;
 }
 
 export function getDzikirTextForPeriod(
@@ -357,16 +411,22 @@ export function getDzikirTextForPeriod(
 ): DzikirPeriodText {
   if (period === 'petang') {
     return {
+      title: item.titlePetang ?? item.title,
+      shortTitle: item.shortTitlePetang ?? item.shortTitle,
       arabic: item.arabicPetang ?? item.arabicPagi,
       latin: item.latinPetang ?? item.latinPagi,
       translation: item.translationPetang ?? item.translationPagi,
+      countNote: item.countNotePetang ?? item.countNote,
     };
   }
 
   return {
+    title: item.title,
+    shortTitle: item.shortTitle,
     arabic: item.arabicPagi,
     latin: item.latinPagi,
     translation: item.translationPagi,
+    countNote: item.countNote,
   };
 }
 

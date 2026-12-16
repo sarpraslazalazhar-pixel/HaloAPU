@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 use App\Models\User;
 use App\Models\Admin;
+use App\Services\AccountDeviceService;
+use App\Services\AccountPasswordService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -28,8 +30,8 @@ class AuthController extends Controller
             'email' => 'required|string',
             'password' => 'required|string',
             'is_admin' => 'nullable|boolean',
-            'device_id' => 'nullable|string',
-            'device_name' => 'nullable|string',
+            'device_id' => 'nullable|string|max:200',
+            'device_name' => 'nullable|string|max:200',
             'fcm_token' => 'nullable|string',
         ]);
 
@@ -62,34 +64,27 @@ class AuthController extends Controller
             ], 403);
         }
 
-        if ($isAdmin) {
-            $token = $this->issueLoginToken($request, $user, true, $deviceId, $deviceName);
-        } else {
-            // Serialize status re-check, device binding, FCM and token issuance so
-            // a deactivation cannot interleave with a login that just passed.
-            $result = DB::transaction(function () use ($request, $user, $deviceId, $deviceName) {
-                /** @var User $locked */
-                $locked = User::whereKey($user->getKey())->lockForUpdate()->firstOrFail();
-
-                if (! $locked->is_active) {
-                    return response()->json([
-                        'message' => 'Akun tidak aktif. Hubungi admin untuk mengaktifkannya kembali.',
-                        'error_code' => 'ACCOUNT_INACTIVE',
-                    ], 403);
-                }
-
-                return [
-                    'user' => $locked,
-                    'token' => $this->issueLoginToken($request, $locked, false, $deviceId, $deviceName),
-                ];
-            });
-
-            if ($result instanceof \Illuminate\Http\JsonResponse) {
-                return $result;
+        $result = DB::transaction(function () use ($request, $user, $deviceId, $deviceName) {
+            $locked = $user->newQuery()->lockForUpdate()->find($user->getKey());
+            if (! $locked || $locked->password !== $user->password) {
+                return response()->json(['message' => 'Email/username atau password salah'], 401);
             }
 
-            [$user, $token] = [$result['user'], $result['token']];
+            if ($locked instanceof User && ! $locked->is_active) {
+                return response()->json([
+                    'message' => 'Akun tidak aktif. Hubungi admin untuk mengaktifkannya kembali.',
+                    'error_code' => 'ACCOUNT_INACTIVE',
+                ], 403);
+            }
+
+            return [$locked, $this->issueLoginToken($request, $locked, $deviceId, $deviceName)];
+        });
+
+        if ($result instanceof \Illuminate\Http\JsonResponse) {
+            return $result;
         }
+
+        [$user, $token] = $result;
 
         if ($token instanceof \Illuminate\Http\JsonResponse) {
             return $token;
@@ -117,22 +112,21 @@ class AuthController extends Controller
      *
      * @return string|\Illuminate\Http\JsonResponse
      */
-    private function issueLoginToken(Request $request, User|Admin $user, bool $isAdmin, ?string $deviceId, ?string $deviceName): string|\Illuminate\Http\JsonResponse
+    private function issueLoginToken(Request $request, User|Admin $user, ?string $deviceId, ?string $deviceName): string|\Illuminate\Http\JsonResponse
     {
-        // 1 Akun 1 HP: Validasi Pengikatan Perangkat (Device ID Binding)
-        $isDeviceLockEnabled = (bool) \App\Models\SystemConfig::getValue('device_lock_enabled', true);
-        $deviceLockTarget = \App\Models\SystemConfig::getValue('device_lock_target', 'all');
-        $maxDevices = (int) \App\Models\SystemConfig::getValue('device_lock_max_devices', 1);
-        $autoUnlockDays = (int) \App\Models\SystemConfig::getValue('device_lock_auto_unlock_days', 0);
+        $lockApplies = AccountDeviceService::lockApplies($user);
+        if ($lockApplies && ($deviceId === null || $deviceId === '')) {
+            return response()->json([
+                'message' => 'Identitas perangkat wajib diisi. Perbarui aplikasi dan coba lagi.',
+                'error_code' => 'DEVICE_REQUIRED',
+            ], 422);
+        }
 
-        // Determine if lock applies to this account type
-        $lockApplies = $isDeviceLockEnabled && !empty($deviceId) && (
-            $deviceLockTarget === 'all' ||
-            ($deviceLockTarget === 'user' && !$isAdmin) ||
-            ($deviceLockTarget === 'admin' && $isAdmin)
-        );
+        $accountDevice = null;
 
         if ($lockApplies) {
+            $maxDevices = (int) SystemConfig::getValue('device_lock_max_devices', 1);
+            $autoUnlockDays = (int) SystemConfig::getValue('device_lock_auto_unlock_days', 0);
             // Auto-unlock: remove stale devices if auto_unlock_days > 0
             if ($autoUnlockDays > 0) {
                 $cutoff = now()->subDays($autoUnlockDays);
@@ -151,14 +145,13 @@ class AuthController extends Controller
             }
 
             // Check if this device is already registered for this account
-            $existingDevice = $user->devices()->where('device_id', $deviceId)->first();
+            $accountDevice = $user->devices()->where('device_id', $deviceId)->first();
 
-            if ($existingDevice) {
-                // Device already known — update last login
-                $existingDevice->update([
+            if ($accountDevice) {
+                $accountDevice->update([
                     'last_login_at' => now(),
                     'ip_address' => $request->ip(),
-                    'device_name' => $deviceName ?? $existingDevice->device_name,
+                    'device_name' => $deviceName ?? $accountDevice->device_name,
                 ]);
             } else {
                 // New device — check if max devices reached
@@ -174,7 +167,7 @@ class AuthController extends Controller
                 }
 
                 // Register new device
-                $user->devices()->create([
+                $accountDevice = $user->devices()->create([
                     'device_id' => $deviceId,
                     'device_name' => $deviceName ?? 'Smartphone Android',
                     'ip_address' => $request->ip(),
@@ -197,7 +190,12 @@ class AuthController extends Controller
             $user->save();
         }
 
-        return $user->createToken('mobile-app-token')->plainTextToken;
+        $token = $user->createToken('mobile-app-token');
+        if ($accountDevice) {
+            $token->accessToken->forceFill(['account_device_id' => $accountDevice->getKey()])->save();
+        }
+
+        return $token->plainTextToken;
     }
 
     public function storeFcmToken(Request $request)
@@ -307,22 +305,12 @@ class AuthController extends Controller
      */
     public function changePassword(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'current_password' => 'required|string',
             'password' => ['required', 'confirmed', Password::min(8)],
         ]);
 
-        $user = $request->user();
-
-        if (!Hash::check($request->current_password, $user->password)) {
-            return response()->json([
-                'message' => 'Password lama tidak sesuai',
-                'errors' => ['current_password' => ['Password lama tidak sesuai']],
-            ], 422);
-        }
-
-        $user->password = Hash::make($request->password);
-        $user->save();
+        AccountPasswordService::change($request->user(), $validated['password'], $validated['current_password']);
 
         return response()->json([
             'message' => 'Password berhasil diubah',
@@ -344,7 +332,10 @@ class AuthController extends Controller
         // Only clear the account's FCM token once no active Sanctum tokens remain
         // so a delayed logout from a stale session cannot wipe a freshly re-logged-in session.
         if ($user && ($user instanceof User || $user instanceof Admin)) {
-            $hasNoRemainingTokens = $user->tokens()->doesntExist();
+            $hasNoRemainingTokens = $user->tokens()
+                ->where('created_at', '>', now()->subMinutes(config('sanctum.expiration')))
+                ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+                ->doesntExist();
             $matchesSubmittedFcm = $request->filled('fcm_token')
                 && $user->fcm_token === $request->input('fcm_token');
 
@@ -455,8 +446,8 @@ class AuthController extends Controller
     public function getAdminUsersList(Request $request)
     {
         $admin = $request->user();
-        if (!$admin instanceof Admin) {
-            return response()->json(['message' => 'Hanya Admin yang dapat mengakses data ini'], 403);
+        if (! $admin instanceof Admin || ! $admin->can('akses-manajemen-akun')) {
+            return response()->json(['message' => 'Akses ditolak'], 403);
         }
 
         $search = $request->query('search', '');
@@ -533,8 +524,8 @@ class AuthController extends Controller
     public function resetUserDevice(Request $request, $id)
     {
         $admin = $request->user();
-        if (!$admin instanceof Admin) {
-            return response()->json(['message' => 'Hanya Admin yang dapat membuka kunci perangkat'], 403);
+        if (! $admin instanceof Admin || ! $admin->can('akses-manajemen-akun')) {
+            return response()->json(['message' => 'Akses ditolak'], 403);
         }
 
         $user = User::find($id);
@@ -542,10 +533,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'User tidak ditemukan'], 404);
         }
 
-        $user->devices()->delete();
-        $user->device_id = null;
-        $user->device_name = null;
-        $user->save();
+        AccountDeviceService::reset($user);
 
         return response()->json([
             'success' => true,
@@ -559,7 +547,7 @@ class AuthController extends Controller
     public function resetAdminDevice(Request $request, $id)
     {
         $currentAdmin = $request->user();
-        if (!$currentAdmin instanceof Admin) {
+        if (! $currentAdmin instanceof Admin || ! $currentAdmin->can('akses-manajemen-akun')) {
             return response()->json(['message' => 'Akses ditolak'], 403);
         }
 
@@ -568,10 +556,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'Admin tidak ditemukan'], 404);
         }
 
-        $admin->devices()->delete();
-        $admin->device_id = null;
-        $admin->device_name = null;
-        $admin->save();
+        AccountDeviceService::reset($admin);
 
         return response()->json([
             'success' => true,
@@ -585,7 +570,7 @@ class AuthController extends Controller
     public function getDeviceLockSetting(Request $request)
     {
         $admin = $request->user();
-        if (!$admin instanceof Admin) {
+        if (! $admin instanceof Admin || ! $admin->can('akses-konfigurasi')) {
             return response()->json(['message' => 'Akses ditolak'], 403);
         }
 
@@ -600,7 +585,7 @@ class AuthController extends Controller
     public function toggleDeviceLockSetting(Request $request)
     {
         $admin = $request->user();
-        if (!$admin instanceof Admin) {
+        if (! $admin instanceof Admin || ! $admin->can('akses-konfigurasi')) {
             return response()->json(['message' => 'Akses ditolak'], 403);
         }
 

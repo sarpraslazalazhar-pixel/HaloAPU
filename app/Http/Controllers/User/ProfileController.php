@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
+use App\Services\AccountPasswordService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 
@@ -39,11 +39,12 @@ class ProfileController extends Controller
             $user->notify_sound = $request->boolean('notify_sound');
         }
 
-        if (!empty($validated['password'])) {
-            $user->password = Hash::make($validated['password']);
-        }
-
         $user->save();
+        if (! empty($validated['password'])) {
+            AccountPasswordService::change($user, $validated['password']);
+
+            return redirect()->route('login')->with('success', 'Kata sandi diubah. Silakan masuk kembali.');
+        }
 
         return back()->with('success', 'Profil berhasil diperbarui.');
     }

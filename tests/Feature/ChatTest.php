@@ -174,7 +174,7 @@ class ChatTest extends TestCase
 
     public function test_user_can_send_message_with_attachment_under_3mb(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
         $user = User::factory()->create();
 
         $conversation = Conversation::create([
@@ -203,7 +203,7 @@ class ChatTest extends TestCase
 
     public function test_attachment_over_3mb_is_rejected(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
         $user = User::factory()->create();
 
         $conversation = Conversation::create([

@@ -131,7 +131,7 @@ class AdminTicketCreator
         } catch (Throwable $e) {
             foreach ($storedPaths as $path) {
                 try {
-                    if (Storage::disk('public')->delete($path) === false) {
+                    if (Storage::disk('attachments')->delete($path) === false) {
                         Log::warning("Gagal menghapus lampiran tiket yang dibatalkan: {$path}.");
                     }
                 } catch (Throwable $cleanupError) {
@@ -159,7 +159,7 @@ class AdminTicketCreator
             $path = "ticket-attachments/{$ticket->id}/{$file->hashName()}";
             $storedPaths[] = $path;
 
-            $stored = Storage::disk('public')->putFileAs(
+            $stored = Storage::disk('attachments')->putFileAs(
                 "ticket-attachments/{$ticket->id}",
                 $file->getPathname(),
                 $file->hashName()

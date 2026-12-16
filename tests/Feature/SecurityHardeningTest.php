@@ -29,7 +29,7 @@ class SecurityHardeningTest extends TestCase
     }
     public function test_chat_attachment_idor_is_blocked(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
 
         $userA = User::factory()->create();
         $userB = User::factory()->create();
@@ -47,7 +47,7 @@ class SecurityHardeningTest extends TestCase
             'body' => 'Secret message',
         ]);
 
-        Storage::disk('public')->put('chat_attachments/secret.pdf', 'secret content');
+        Storage::disk('attachments')->put('chat_attachments/secret.pdf', 'fixture content');
 
         $attachment = ChatAttachment::create([
             'message_id' => $message->id,
@@ -60,6 +60,15 @@ class SecurityHardeningTest extends TestCase
         // User B attempts to download User A's attachment
         $response = $this->actingAs($userB)->get(route('chat.download', $attachment->id));
         $response->assertStatus(403);
+
+        $path = '/api/attachments/serve?'.http_build_query(['path' => $attachment->file_path]);
+        $this->actingAs($userB, 'sanctum')->getJson($path)->assertForbidden();
+        $this->actingAs($userA, 'web')->actingAs($userA, 'sanctum')->get($path)
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        auth()->forgetGuards();
+        $this->getJson($path)->assertUnauthorized();
+        $response = $this->get('/storage/'.$attachment->file_path);
+        $this->assertContains($response->status(), [403, 404]);
     }
 
     public function test_admin_ticket_attachment_idor_is_blocked(): void
@@ -87,7 +96,8 @@ class SecurityHardeningTest extends TestCase
             'assigned_admin_id' => null, // Not assigned to $operator
         ]);
 
-        Storage::disk('public')->put("ticket-attachments/{$ticket->id}/secret.pdf", 'classified');
+        Storage::fake('public')->put("ticket-attachments/{$ticket->id}/secret.pdf", 'fixture content');
+        Storage::fake('attachments');
 
         $attachment = TicketAttachment::create([
             'ticket_id' => $ticket->id,
@@ -102,6 +112,13 @@ class SecurityHardeningTest extends TestCase
             ->get(route('admin.tiket.download', $attachment->id));
 
         $response->assertStatus(403);
+
+        $this->artisan('attachments:privatize')->assertSuccessful();
+        Storage::disk('public')->assertMissing($attachment->file_path);
+        Storage::disk('attachments')->assertExists($attachment->file_path);
+        $path = '/api/attachments/serve?'.http_build_query(['path' => $attachment->file_path]);
+        $this->actingAs($operator, 'sanctum')->getJson($path)->assertForbidden();
+        $this->actingAs($user, 'sanctum')->get($path)->assertOk();
     }
 
     public function test_tv_dashboard_token_and_units(): void

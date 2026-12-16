@@ -42,7 +42,7 @@ class TicketReplyAttachmentOnlyTest extends TestCase
 
     public function test_admin_bisa_kirim_lampiran_tanpa_catatan(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
         $admin = Admin::factory()->create(['username' => 'operator1']);
         $ticket = $this->makeTicket($admin);
 

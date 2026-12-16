@@ -16,6 +16,9 @@ import type {
   SurahDetail,
   SurahSummary,
 } from '@/types/ibadah';
+import { parseTimeMinutes, resolveDzikirPeriodForSchedule } from '@/lib/ibadahPeriod';
+
+export { resolveDzikirPeriodForSchedule };
 
 const MYQURAN_BASE_URL = 'https://api.myquran.com/v2/sholat';
 
@@ -155,20 +158,7 @@ function filterCities(cities: readonly PrayerCity[], query?: string): PrayerCity
 }
 
 function parseMinutesFromTime(timeStr: string): number | null {
-  const match = /^(\d{1,2}):(\d{2})/.exec(timeStr.trim());
-
-  if (!match) {
-    return null;
-  }
-
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-
-  if (Number.isNaN(hours) || Number.isNaN(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
-    return null;
-  }
-
-  return hours * 60 + minutes;
+  return parseTimeMinutes(timeStr);
 }
 
 function formatCountdownLabel(remainingMinutes: number): string {

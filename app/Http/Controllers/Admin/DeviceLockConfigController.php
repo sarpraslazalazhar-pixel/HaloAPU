@@ -7,7 +7,9 @@ use App\Models\AccountDevice;
 use App\Models\Admin;
 use App\Models\SystemConfig;
 use App\Models\User;
+use App\Services\AccountDeviceService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
 class DeviceLockConfigController extends Controller
@@ -186,13 +188,7 @@ class DeviceLockConfigController extends Controller
             return back()->with('error', 'Tipe akun tidak valid.');
         }
 
-        $account->update([
-            'device_id' => null,
-            'device_name' => null,
-        ]);
-
-        // Remove from account_devices table
-        $account->devices()->delete();
+        AccountDeviceService::reset($account);
 
         $label = $type === 'admin' ? 'Operator' : 'User';
         return back()->with('success', "Semua perangkat {$label} \"{$account->name}\" berhasil di-reset.");
@@ -204,27 +200,20 @@ class DeviceLockConfigController extends Controller
     public function revokeDevice(Request $request, int $deviceId)
     {
         $device = AccountDevice::findOrFail($deviceId);
-        $account = $device->authenticatable;
+        DB::transaction(function () use ($device) {
+            $account = $device->authenticatable()->lockForUpdate()->first();
+            $device->delete();
 
-        // If the revoked device is the primary one, also clear the columns on the account
-        if ($account && $account->device_id === $device->device_id) {
-            // If there are other devices, promote one; otherwise clear
-            $otherDevice = $account->devices()->where('id', '!=', $device->id)->orderBy('last_login_at', 'desc')->first();
-
-            if ($otherDevice) {
-                $account->update([
-                    'device_id' => $otherDevice->device_id,
-                    'device_name' => $otherDevice->device_name,
-                ]);
-            } else {
-                $account->update([
-                    'device_id' => null,
-                    'device_name' => null,
-                ]);
+            if ($account) {
+                $account->fcm_token = null;
+                if ($account->device_id === $device->device_id) {
+                    $otherDevice = $account->devices()->latest('last_login_at')->first();
+                    $account->device_id = $otherDevice?->device_id;
+                    $account->device_name = $otherDevice?->device_name;
+                }
+                $account->save();
             }
-        }
-
-        $device->delete();
+        });
 
         return back()->with('success', "Perangkat \"{$device->device_name}\" berhasil dicabut.");
     }
@@ -234,19 +223,7 @@ class DeviceLockConfigController extends Controller
      */
     public function resetAllDevices(Request $request)
     {
-        // Clear device columns on all users and admins
-        User::whereNotNull('device_id')->update([
-            'device_id' => null,
-            'device_name' => null,
-        ]);
-
-        Admin::whereNotNull('device_id')->update([
-            'device_id' => null,
-            'device_name' => null,
-        ]);
-
-        // Delete all device records
-        AccountDevice::truncate();
+        AccountDeviceService::resetAll();
 
         return back()->with('success', 'Semua perangkat di seluruh sistem berhasil di-reset.');
     }

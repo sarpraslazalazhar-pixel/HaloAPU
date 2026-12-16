@@ -123,12 +123,15 @@ class AppServiceProvider extends ServiceProvider
 
             if ($event->guard === 'web' && $event->user instanceof User && $event->user->is_active) {
                 request()->session()->put('user_session_version', (int) $event->user->session_version);
+            } elseif ($event->guard === 'admin' && $event->user instanceof Admin) {
+                request()->session()->put('admin_session_version', (int) $event->user->session_version);
             }
         });
 
         Event::listen(Logout::class, function (Logout $event): void {
             if (in_array($event->guard, ['web', 'admin'], true) && request()->hasSession()) {
                 request()->session()->forget("auth.remember.{$event->guard}");
+                request()->session()->forget($event->guard === 'admin' ? 'admin_session_version' : 'user_session_version');
             }
         });
 

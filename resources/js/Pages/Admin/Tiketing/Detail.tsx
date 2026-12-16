@@ -7,7 +7,7 @@ import { Button } from '@/Components/ui/button';
 import { TicketTimeline } from '@/Components/TicketTimeline';
 import { TicketWorkHoursNotice, type WorkHoursInfo } from '@/Components/TicketWorkHoursNotice';
 import { TicketAttachmentList, type Attachment } from '@/Components/TicketAttachmentList';
-import { formatDateId, formatTicketId } from '@/lib/utils';
+import { formatDateId, formatTicketId, normalizePriorityLabel } from '@/lib/utils';
 import { type TicketLogEntry } from '@/lib/realtime';
 import { useTicketRealtime } from '@/hooks/useTicketRealtime';
 import type { BookingSummary, EquipmentLoanSummary, FormField, TicketAdminActor } from '@/types';
@@ -224,7 +224,8 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
   );
 
   const { data: statusData, setData: setStatusData, patch: patchStatus, processing: processingStatus, errors: errorsStatus, reset: resetStatus } = useForm({ status: '', catatan: '' });
-  const { data: priorityData, setData: setPriorityData, patch: patchPriority, processing: processingPriority, errors: errorsPriority } = useForm({ priority: ticket.priority || '' });
+  const normalizedTicketPriority = ticket.priority ? normalizePriorityLabel(ticket.priority) : '';
+  const { data: priorityData, setData: setPriorityData, patch: patchPriority, processing: processingPriority, errors: errorsPriority } = useForm({ priority: normalizedTicketPriority });
   const { data: assignData, setData: setAssignData, errors: errorsAssign } = useForm({ assigned_admin_id: ticket.assigned_admin_id || '' });
   const isQueued = Boolean(ticket.assignment_queued_at);
   const isWorkHoursPaused = Boolean(work_hours?.resume_status) && !isQueued;
@@ -281,8 +282,8 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
   }, [ticket.assigned_admin_id]);
 
   useEffect(() => {
-    setPriorityData('priority', ticket.priority || '');
-  }, [ticket.priority]);
+    setPriorityData('priority', normalizedTicketPriority);
+  }, [normalizedTicketPriority]);
 
   const handlePrioritySubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1036,13 +1037,13 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
                    <div className="flex items-center justify-between">
                      <span className="text-sm text-slate-500">Prioritas Saat Ini</span>
                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
-                       ticket.priority === 'Urgen' ? 'bg-red-100 text-red-700' :
-                       ticket.priority === 'Tinggi' ? 'bg-orange-100 text-orange-700' :
-                       ticket.priority === 'Sedang' ? 'bg-yellow-100 text-yellow-700' :
+                       normalizedTicketPriority === 'Urgen' ? 'bg-red-100 text-red-700' :
+                       normalizedTicketPriority === 'Tinggi' ? 'bg-orange-100 text-orange-700' :
+                       normalizedTicketPriority === 'Sedang' ? 'bg-yellow-100 text-yellow-700' :
                        'bg-green-100 text-green-700'
                      }`}>
                        <AlertTriangle className="w-3 h-3" />
-                       {ticket.priority || 'Belum Diset'}
+                       {normalizedTicketPriority || 'Belum Diset'}
                      </span>
                    </div>
 

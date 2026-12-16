@@ -60,7 +60,7 @@ class UserAccountStatusTest extends TestCase
             'body' => 'halo',
         ]);
 
-        $token = $user->createToken('mobile-app-token')->plainTextToken;
+        $token = $user->createToken('test-session')->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/user/deactivate')
@@ -120,7 +120,7 @@ class UserAccountStatusTest extends TestCase
     public function test_bearer_token_issued_before_deactivation_stops_working(): void
     {
         $user = User::factory()->create();
-        $token = $user->createToken('mobile-app-token')->plainTextToken;
+        $token = $user->createToken('test-session')->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/user')
@@ -156,6 +156,7 @@ class UserAccountStatusTest extends TestCase
         $this->postJson('/api/login', [
             'email' => $user->username,
             'password' => 'password',
+            'device_id' => 'reactivated-test-device',
         ])->assertOk();
     }
 

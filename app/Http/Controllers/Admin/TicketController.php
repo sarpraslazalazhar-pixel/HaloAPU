@@ -443,9 +443,9 @@ class TicketController extends Controller
             'form_data' => 'required|array',
             'attachments' => 'nullable|array',
             'attachments.*' => 'nullable|array|max:3',
-            'attachments.*.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'attachments.*.*' => UploadValidation::attachmentRules(3072),
             'general_attachments' => 'nullable|array|max:3',
-            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'general_attachments.*' => UploadValidation::attachmentRules(3072),
         ], array_merge(
             UploadValidation::messages('attachments.*.*', 3, 3),
             UploadValidation::messages('general_attachments.*', 3, 3)
@@ -834,11 +834,11 @@ class TicketController extends Controller
             abort(403, 'Kamu tidak berhak mengakses lampiran ini.');
         }
 
-        if (! Storage::disk('public')->exists($attachment->file_path)) {
+        if (! Storage::disk('attachments')->exists($attachment->file_path)) {
             abort(404, 'File tidak ditemukan.');
         }
 
-        return Storage::disk('public')->download($attachment->file_path, $attachment->original_name);
+        return Storage::disk('attachments')->download($attachment->file_path, $attachment->original_name, ['Cache-Control' => 'private, no-store']);
     }
 
     public function viewAttachment(TicketAttachment $attachment)
@@ -1125,9 +1125,9 @@ class TicketController extends Controller
             'kondisi_serah' => 'nullable|string|in:baik,rusak,tidak_lengkap',
             'catatan_serah' => 'nullable|string|max:1000',
             'lampiran' => 'nullable|array|max:3',
-            'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'lampiran.*' => UploadValidation::attachmentRules(3072),
             'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'attachments.*' => UploadValidation::attachmentRules(3072),
         ], array_merge(
             UploadValidation::messages('lampiran.*', 3, 3),
             UploadValidation::messages('attachments.*', 3, 3)
@@ -1165,7 +1165,7 @@ class TicketController extends Controller
         $validated = $request->validate([
             'catatan_pengajuan_kembali' => 'nullable|string|max:1000',
             'lampiran' => 'nullable|array|max:3',
-            'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'lampiran.*' => UploadValidation::attachmentRules(3072),
         ], UploadValidation::messages('lampiran.*', 3, 3));
 
         $files = $request->file('lampiran', []);
@@ -1250,9 +1250,9 @@ class TicketController extends Controller
             'kondisi_kembali' => 'nullable|string|in:baik,rusak,tidak_lengkap',
             'catatan_kembali' => 'nullable|string|max:1000',
             'lampiran' => 'nullable|array|max:3',
-            'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'lampiran.*' => UploadValidation::attachmentRules(3072),
             'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'attachments.*' => UploadValidation::attachmentRules(3072),
         ], array_merge(
             UploadValidation::messages('lampiran.*', 3, 3),
             UploadValidation::messages('attachments.*', 3, 3)
@@ -1293,7 +1293,7 @@ class TicketController extends Controller
         $request->validate([
             'catatan' => 'required_without:general_attachments|nullable|string|max:1000',
             'general_attachments' => 'nullable|array|max:3',
-            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'general_attachments.*' => UploadValidation::attachmentRules(3072),
         ], UploadValidation::messages('general_attachments.*', 3, 3));
 
         $storedPaths = [];
@@ -1313,7 +1313,7 @@ class TicketController extends Controller
                             continue;
                         }
 
-                        $path = Storage::disk('public')->putFileAs(
+                        $path = Storage::disk('attachments')->putFileAs(
                             "ticket-attachments/{$ticket->id}",
                             $file->getPathname(),
                             $file->hashName()
@@ -1339,7 +1339,7 @@ class TicketController extends Controller
                 return $log;
             });
         } catch (\Throwable $e) {
-            Storage::disk('public')->delete($storedPaths);
+            Storage::disk('attachments')->delete($storedPaths);
 
             throw $e;
         }

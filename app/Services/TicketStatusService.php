@@ -245,7 +245,7 @@ class TicketStatusService
         if (! empty($attachments)) {
             foreach ($attachments as $file) {
                 if ($file instanceof UploadedFile && $file->isValid()) {
-                    $path = Storage::disk('public')->putFileAs(
+                    $path = Storage::disk('attachments')->putFileAs(
                         "ticket-attachments/{$ticket->id}",
                         $file->getPathname(),
                         $file->hashName()

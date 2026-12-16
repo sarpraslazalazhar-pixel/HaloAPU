@@ -16,9 +16,27 @@ export const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 
 export const MAX_TICKET_ATTACHMENTS = 3;
 
-export const TICKET_ATTACHMENT_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.csv';
+export const TICKET_ATTACHMENT_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.rtf,.odt,.ods,.odp,.zip';
 
-export const TICKET_ATTACHMENT_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv']);
+export const TICKET_ATTACHMENT_EXTENSIONS = new Set([
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'pdf',
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'ppt',
+  'pptx',
+  'csv',
+  'rtf',
+  'odt',
+  'ods',
+  'odp',
+  'zip',
+]);
 
 export interface TicketAttachmentValidationResult {
   nextFiles: File[];

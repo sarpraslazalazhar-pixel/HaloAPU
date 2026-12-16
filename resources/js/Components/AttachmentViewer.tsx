@@ -506,6 +506,16 @@ export function AttachmentViewer({
                                     <FileText className="w-3.5 h-3.5" />
                                     PDF
                                 </span>
+                            ) : ['ppt', 'pptx', 'odp'].includes(extractExtension(attachment)) ? (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700 border border-orange-200 shrink-0">
+                                    <FileText className="w-3.5 h-3.5" />
+                                    PowerPoint
+                                </span>
+                            ) : extractExtension(attachment) === 'zip' ? (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700 border border-slate-300 shrink-0">
+                                    <FileText className="w-3.5 h-3.5" />
+                                    ZIP
+                                </span>
                             ) : null}
 
                             <DialogTitle className="text-sm sm:text-base font-semibold text-slate-900 truncate">

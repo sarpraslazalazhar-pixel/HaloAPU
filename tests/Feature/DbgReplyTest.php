@@ -19,7 +19,7 @@ class DbgReplyTest extends TestCase
 
     public function test_dbg(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
         $out = '';
         $admin = Admin::factory()->create(['username' => 'operator1']);
         $user = User::factory()->create();

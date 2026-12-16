@@ -34,12 +34,14 @@ class Admin extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'session_version',
     ];
 
     protected function casts(): array
     {
         return [
             'password' => 'hashed',
+            'session_version' => 'integer',
             'notify_browser' => 'boolean',
             'notify_inapp' => 'boolean',
             'notify_sound' => 'boolean',

@@ -53,6 +53,8 @@ import {
   type AxiosErrorPayload,
   LocalAttachmentImage,
   MAX_ATTACHMENT_BYTES,
+  TICKET_ATTACHMENT_ACCEPT,
+  TICKET_ATTACHMENT_EXTENSIONS,
   extractAxiosErrorMessage,
   extractPastedFiles,
   hasDraggedFiles,
@@ -60,19 +62,7 @@ import {
 import { format } from 'date-fns';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const CHAT_ATTACHMENT_EXTENSIONS = new Set([
-  'jpg',
-  'jpeg',
-  'png',
-  'webp',
-  'pdf',
-  'doc',
-  'docx',
-  'xls',
-  'xlsx',
-  'csv',
-  'zip',
-]);
+const CHAT_ATTACHMENT_EXTENSIONS = TICKET_ATTACHMENT_EXTENSIONS;
 
 function ticketStatusLabel(status?: string | null) {
   const s = (status || '').toLowerCase();
@@ -797,7 +787,7 @@ export function ChatWindow({
           </div>
           <p className="text-sm font-semibold text-sky-900">Lepas file atau gambar di sini</p>
           <p className="text-xs text-sky-700">
-            Maks. 1 file, 3MB (JPG, PNG, WEBP, PDF, DOC, DOCX, XLS, XLSX, CSV, ZIP)
+            Maks. 1 file, 3MB (JPG, PNG, WEBP, PDF, Word, Excel, PowerPoint, CSV, ZIP)
           </p>
         </div>
       )}
@@ -1154,13 +1144,15 @@ export function ChatWindow({
                         const isPreviewable = isPdf || isDocx || isLegacyDoc || isSpreadsheet;
 
                         if (isImg) {
+                          const imageUrl = route(isAdmin ? 'admin.chat.view' : 'chat.view', { attachment: att.id });
+
                           return (
                             <div key={att.id} className="relative rounded-xl overflow-hidden group/img border border-black/10">
                               <img
-                                src={att.file_path}
+                                src={imageUrl}
                                 alt={att.file_name}
                                 className="max-h-56 w-full object-cover cursor-pointer hover:opacity-95 transition-opacity"
-                                onClick={() => setPreviewImage(att.file_path)}
+                                onClick={() => setPreviewImage(imageUrl)}
                               />
                             </div>
                           );
@@ -1458,7 +1450,7 @@ export function ChatWindow({
             ref={fileInputRef}
             onChange={handleFileChange}
             className="hidden"
-            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.zip"
+            accept={TICKET_ATTACHMENT_ACCEPT}
           />
 
           <div className="flex items-center gap-1 shrink-0">

@@ -43,7 +43,7 @@ class BulkTicketTest extends TestCase
         parent::setUp();
 
         Notification::fake();
-        Storage::fake('public');
+        Storage::fake('attachments');
         Carbon::setTestNow(Carbon::parse('2026-07-17 10:00:00'));
 
         Role::firstOrCreate(['name' => 'Admin', 'guard_name' => 'admin']);
@@ -192,7 +192,7 @@ class BulkTicketTest extends TestCase
 
         $this->assertSame(0, Ticket::count());
         $this->assertSame(0, TicketAttachment::count());
-        $this->assertSame([], Storage::disk('public')->allFiles());
+        $this->assertSame([], Storage::disk('attachments')->allFiles());
     }
 
     public function test_lampiran_wajib_sesuai_target_dan_batas_ukuran(): void
@@ -211,7 +211,7 @@ class BulkTicketTest extends TestCase
             ]);
 
         $this->assertSame(0, Ticket::count());
-        $this->assertSame([], Storage::disk('public')->allFiles());
+        $this->assertSame([], Storage::disk('attachments')->allFiles());
     }
 
     public function test_batch_dengan_key_string_ditolak_tanpa_500(): void
@@ -225,7 +225,7 @@ class BulkTicketTest extends TestCase
 
         $this->assertSame(0, Ticket::count());
         $this->assertSame(0, TicketAttachment::count());
-        $this->assertSame([], Storage::disk('public')->allFiles());
+        $this->assertSame([], Storage::disk('attachments')->allFiles());
     }
 
     public function test_upload_wajib_menolak_target_general_dan_menerima_id_field(): void
@@ -268,7 +268,7 @@ class BulkTicketTest extends TestCase
             ]);
 
         $this->assertSame(0, Ticket::count());
-        $this->assertSame([], Storage::disk('public')->allFiles());
+        $this->assertSame([], Storage::disk('attachments')->allFiles());
 
         $this->actingAs($this->admin, 'admin')
             ->post(route('admin.tickets.bulk.store'), ['tickets' => [
@@ -283,7 +283,7 @@ class BulkTicketTest extends TestCase
 
         $this->assertSame($wajibUpload->id, $attachment->field_id);
         $this->assertSame(1, (int) $attachment->wajib);
-        $this->assertTrue(Storage::disk('public')->exists($attachment->file_path));
+        $this->assertTrue(Storage::disk('attachments')->exists($attachment->file_path));
     }
 
     public function test_lima_tiket_tersimpan_dan_terlihat_di_api(): void
@@ -338,8 +338,8 @@ class BulkTicketTest extends TestCase
 
         $this->assertNotNull($general);
         $this->assertNotNull($fieldFile);
-        $this->assertTrue(Storage::disk('public')->exists($general->file_path));
-        $this->assertTrue(Storage::disk('public')->exists($fieldFile->file_path));
+        $this->assertTrue(Storage::disk('attachments')->exists($general->file_path));
+        $this->assertTrue(Storage::disk('attachments')->exists($fieldFile->file_path));
 
         Sanctum::actingAs($this->admin, ['*']);
 
@@ -365,7 +365,7 @@ class BulkTicketTest extends TestCase
 
     public function test_kegagalan_insert_ketiga_membatalkan_semua_dan_file(): void
     {
-        Storage::disk('public')->put('sentinel.txt', 'tetap');
+        Storage::disk('attachments')->put('sentinel.txt', 'tetap');
 
         DB::unprepared(
             "CREATE TEMP TRIGGER bulk_fail_third BEFORE INSERT ON tickets ".
@@ -395,7 +395,7 @@ class BulkTicketTest extends TestCase
         $this->assertSame(0, TicketAttachment::count());
         $this->assertSame(0, TicketLog::count());
         $this->assertSame(0, TicketSlaTracking::count());
-        $this->assertSame(['sentinel.txt'], Storage::disk('public')->allFiles());
+        $this->assertSame(['sentinel.txt'], Storage::disk('attachments')->allFiles());
     }
 
     public function test_baris_booking_bentrok_membatalkan_batch(): void
@@ -642,7 +642,7 @@ class BulkTicketTest extends TestCase
 
         $this->assertSame(0, Ticket::count());
         $this->assertSame(0, RoomVehicleBooking::count());
-        $this->assertSame([], Storage::disk('public')->allFiles());
+        $this->assertSame([], Storage::disk('attachments')->allFiles());
     }
 
     public function test_user_nonaktif_ditolak_mengakses_bulk_create_dan_store(): void

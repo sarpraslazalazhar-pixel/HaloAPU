@@ -3,6 +3,7 @@ import { useForm } from '@inertiajs/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import { Button } from '@/Components/ui/button';
 import DynamicField from '@/Components/DynamicForm/DynamicField';
+import { normalizePriorityLabel } from '@/lib/utils';
 import { FormField } from '@/types';
 import type { DynamicFieldValue } from '@/Components/DynamicForm/DynamicField';
 import { Save } from 'lucide-react';
@@ -28,7 +29,7 @@ export default function EditTicketFormDialog({ open, onOpenChange, ticket, formF
 
   const { data, setData, patch, processing, errors, reset, clearErrors } = useForm({
     form_data: ticket.form_data ?? {},
-    priority: ticket.priority || '',
+    priority: ticket.priority ? normalizePriorityLabel(ticket.priority) : '',
     edit_reason: '',
   });
 

@@ -137,7 +137,7 @@ class MonitorTicketAccessTest extends TestCase
 
     public function test_admin_can_view_other_tickets_and_attachments_but_cannot_manage_them(): void
     {
-        Storage::disk('public')->put('monitor/test.txt', 'lampiran');
+        Storage::fake('attachments')->put('monitor/test.txt', 'lampiran');
         $attachment = TicketAttachment::create([
             'ticket_id' => $this->otherTicket->id,
             'file_path' => 'monitor/test.txt',

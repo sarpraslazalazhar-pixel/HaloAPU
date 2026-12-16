@@ -230,7 +230,7 @@ class ChatController extends Controller
             'body' => 'nullable|string',
             'ticket_id' => 'nullable|exists:tickets,id',
             'reply_to_message_id' => 'nullable|exists:messages,id',
-            'attachment' => 'nullable|file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,zip|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt,zip',
+            'attachment' => UploadValidation::attachmentRules(3072, nullable: true),
         ], UploadValidation::messages('attachment', 3));
 
         if (empty($request->body) && empty($request->ticket_id) && !$request->hasFile('attachment')) {
@@ -284,7 +284,7 @@ class ChatController extends Controller
 
             if ($request->hasFile('attachment')) {
                 $file = $request->file('attachment');
-                $path = $file->store('chat_attachments', 'public');
+                $path = $file->store('chat_attachments', 'attachments');
 
                 ChatAttachment::create([
                     'message_id' => $message->id,
@@ -448,11 +448,11 @@ class ChatController extends Controller
 
         Gate::forUser($admin)->authorize('view', $message->conversation);
 
-        if (!Storage::disk('public')->exists($attachment->file_path)) {
+        if (!Storage::disk('attachments')->exists($attachment->file_path)) {
             abort(404, 'File tidak ditemukan');
         }
 
-        return Storage::disk('public')->download($attachment->file_path, $attachment->file_name);
+        return Storage::disk('attachments')->download($attachment->file_path, $attachment->file_name, ['Cache-Control' => 'private, no-store']);
     }
 
     public function viewAttachment(ChatAttachment $attachment)

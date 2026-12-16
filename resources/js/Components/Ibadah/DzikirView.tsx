@@ -16,9 +16,21 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { DzikirCountEntry, DzikirItem, DzikirPeriod, IbadahBasePath } from '@/types/ibadah';
+import type {
+  DailyPrayerSchedule,
+  DzikirCountEntry,
+  DzikirItem,
+  DzikirPeriod,
+  IbadahBasePath,
+} from '@/types/ibadah';
 import { getDzikirItemsForPeriod, getDzikirTextForPeriod, isDzikirMilestone } from '@/data/dzikirYazidJawas';
-import { loadDailyDzikirCounts, saveDailyDzikirCounts } from '@/lib/ibadahStorage';
+import {
+  getCachedScheduleForDate,
+  getSelectedCity,
+  loadDailyDzikirCounts,
+  saveDailyDzikirCounts,
+} from '@/lib/ibadahStorage';
+import { fetchScheduleForDate, resolveDzikirPeriodForSchedule } from '@/lib/ibadahApi';
 import { Button } from '@/Components/ui/button';
 
 interface DzikirViewProps {
@@ -49,20 +61,40 @@ function mapToEntries(map: Map<number, number>): DzikirCountEntry[] {
   return entries;
 }
 
-function defaultPeriodForHour(): DzikirPeriod {
-  const hour = new Date().getHours();
+interface InitialPrayerResolution {
+  period: DzikirPeriod;
+  schedule: DailyPrayerSchedule | null;
+}
 
-  return hour < 15 ? 'pagi' : 'petang';
+function resolveInitialPrayerPeriod(): InitialPrayerResolution {
+  const now = new Date();
+
+  const city = getSelectedCity();
+
+  const cachedSchedule = getCachedScheduleForDate(city.id, now);
+
+  return {
+    period: resolveDzikirPeriodForSchedule(now, cachedSchedule),
+    schedule: cachedSchedule,
+  };
 }
 
 export default function DzikirView({ basePath }: DzikirViewProps) {
   const dashboardHref = basePath === '/admin/ibadah' ? '/admin/dashboard' : '/dashboard';
 
-  const [period, setPeriod] = useState<DzikirPeriod>(() => defaultPeriodForHour());
+  const [initialResolved] = useState<InitialPrayerResolution>(() => resolveInitialPrayerPeriod());
+
+  const [period, setPeriod] = useState<DzikirPeriod>(() => initialResolved.period);
+
+  const [todaySchedule, setTodaySchedule] = useState<DailyPrayerSchedule | null>(
+    () => initialResolved.schedule
+  );
 
   const [countsMap, setCountsMap] = useState<Map<number, number>>(() =>
-    entriesToMap(loadDailyDzikirCounts(defaultPeriodForHour()))
+    entriesToMap(loadDailyDzikirCounts(initialResolved.period))
   );
+
+  const manualPeriodRef = useRef<boolean>(false);
 
   const [activeIndex, setActiveIndex] = useState<number>(0);
 
@@ -78,13 +110,36 @@ export default function DzikirView({ basePath }: DzikirViewProps) {
   const [milestoneBanner, setMilestoneBanner] = useState<string | null>(null);
 
   const saveTimerRef = useRef<number | null>(null);
+
   const autoNextTimerRef = useRef<number | null>(null);
+
   const pulseTimerRef = useRef<number | null>(null);
+
   const milestoneTimerRef = useRef<number | null>(null);
 
+  const chipRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
   const items: DzikirItem[] = getDzikirItemsForPeriod(period);
+
+  const pagiItemsCount = getDzikirItemsForPeriod('pagi').length;
+
+  const petangItemsCount = getDzikirItemsForPeriod('petang').length;
+
   const safeIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;
+
   const activeItem: DzikirItem | null = items[safeIndex] ?? null;
+
+  useEffect(() => {
+    const activeChip = chipRefs.current[safeIndex];
+
+    if (activeChip) {
+      activeChip.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }, [safeIndex, period]);
 
   const scheduleSave = useCallback((targetPeriod: DzikirPeriod, nextMap: Map<number, number>) => {
     if (saveTimerRef.current !== null) {
@@ -124,7 +179,60 @@ export default function DzikirView({ basePath }: DzikirViewProps) {
     };
   }, [flushTimers]);
 
+  useEffect(() => {
+    let active = true;
+
+    const syncWithPrayerSchedule = async () => {
+      const now = new Date();
+
+      const city = getSelectedCity();
+
+      const schedule = await fetchScheduleForDate(city.id, now);
+
+      if (!active || !schedule) {
+        return;
+      }
+
+      setTodaySchedule(schedule);
+
+      if (manualPeriodRef.current) {
+        return;
+      }
+
+      const nextAutoPeriod = resolveDzikirPeriodForSchedule(now, schedule);
+
+      setPeriod((currentPeriod) => {
+        if (currentPeriod === nextAutoPeriod) {
+          return currentPeriod;
+        }
+
+        setCountsMap(entriesToMap(loadDailyDzikirCounts(nextAutoPeriod)));
+        setActiveIndex(0);
+        setMilestoneBanner(null);
+
+        return nextAutoPeriod;
+      });
+    };
+
+    void syncWithPrayerSchedule();
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        void syncWithPrayerSchedule();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   const handleSwitchPeriod = (nextPeriod: DzikirPeriod) => {
+    manualPeriodRef.current = true;
+
     if (nextPeriod === period) {
       return;
     }
@@ -469,7 +577,7 @@ export default function DzikirView({ basePath }: DzikirViewProps) {
               }`}
             >
               <Sun className="h-4 w-4 text-amber-500" />
-              <span>Dzikir Pagi</span>
+              <span>Dzikir Pagi ({pagiItemsCount})</span>
             </button>
             <button
               type="button"
@@ -483,7 +591,7 @@ export default function DzikirView({ basePath }: DzikirViewProps) {
               }`}
             >
               <Moon className="h-4 w-4 text-indigo-600" />
-              <span>Dzikir Petang</span>
+              <span>Dzikir Petang ({petangItemsCount})</span>
             </button>
           </div>
 
@@ -491,7 +599,13 @@ export default function DzikirView({ basePath }: DzikirViewProps) {
             <p className="text-xs font-semibold text-slate-800">
               {completedCount} / {items.length} selesai
             </p>
-            <p className="text-[11px] text-slate-500">Progres harian tersimpan otomatis</p>
+            <p className="text-[11px] text-slate-500">
+              {todaySchedule
+                ? period === 'pagi'
+                  ? `Otomatis sesuai Subuh (${todaySchedule.subuh}) – Ashar (${todaySchedule.ashar})`
+                  : `Otomatis mulai Ashar (${todaySchedule.ashar}) – Subuh`
+                : 'Progres harian tersimpan otomatis'}
+            </p>
           </div>
         </div>
 
@@ -502,19 +616,26 @@ export default function DzikirView({ basePath }: DzikirViewProps) {
           />
         </div>
 
-        {/* Horizontal Quick-Jump Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar" aria-label="Lompat cepat nomor dzikir">
+        {/* Horizontal Quick-Jump Named Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar" aria-label="Lompat cepat nama doa dan dzikir">
           {items.map((item, idx) => {
             const count = countsMap.get(item.id) ?? 0;
+
             const done = count >= item.targetCount;
+
             const current = idx === safeIndex;
+
+            const pillLabel = getDzikirTextForPeriod(item, period).shortTitle;
 
             return (
               <button
                 key={item.id}
+                ref={(el) => {
+                  chipRefs.current[idx] = el;
+                }}
                 type="button"
                 onClick={() => goToIndex(idx)}
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C] ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C] ${
                   current
                     ? 'border-[#00768C] bg-[#00768C] text-white shadow-2xs'
                     : done
@@ -522,8 +643,10 @@ export default function DzikirView({ basePath }: DzikirViewProps) {
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                {done && <Check className="h-3 w-3" aria-hidden="true" />}
-                <span>No. {idx + 1}</span>
+                {done && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                <span>
+                  {idx + 1}. {pillLabel}
+                </span>
               </button>
             );
           })}
@@ -567,34 +690,56 @@ export default function DzikirView({ basePath }: DzikirViewProps) {
                   handleIncrement();
                 }
               }}
-              aria-label={`Bacaan ${activeItem.title}, ketuk untuk menghitung dzikir (${activeCount} dari ${activeTarget})`}
+              aria-label={`Bacaan ${activeText.title}, ketuk untuk menghitung dzikir (${activeCount} dari ${activeTarget})`}
               className={`group cursor-pointer select-none rounded-2xl border bg-white p-5 sm:p-7 shadow-xs transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C] ${
                 activeDone
                   ? 'border-emerald-300 ring-1 ring-emerald-200'
                   : 'border-slate-200 hover:border-[#CBEBF2]'
               } ${pulseActive ? 'scale-[0.995]' : 'scale-100'}`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex h-7 items-center rounded-lg bg-[#EAF8FB] px-2.5 text-xs font-bold text-[#00768C]">
-                    #{safeIndex + 1} dari {items.length}
+              <div className="space-y-2.5 pb-4 border-b border-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex h-7 items-center rounded-lg bg-[#EAF8FB] px-2.5 text-xs font-bold text-[#00768C]">
+                      #{safeIndex + 1} dari {items.length}
+                    </span>
+                    <span className="inline-flex h-7 items-center gap-1 rounded-lg bg-slate-100 px-2.5 text-xs font-semibold text-slate-700">
+                      {activeItem.category}
+                    </span>
+                    <span
+                      className={`inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold ${
+                        period === 'pagi'
+                          ? 'bg-amber-50 text-amber-800'
+                          : 'bg-indigo-50 text-indigo-800'
+                      }`}
+                    >
+                      {period === 'pagi' ? (
+                        <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{period === 'pagi' ? 'Pagi' : 'Petang'}</span>
+                    </span>
+                  </div>
+
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
+                      activeDone ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-50 text-amber-800 border border-amber-200'
+                    }`}
+                  >
+                    {activeDone ? <Check className="h-3.5 w-3.5" /> : null}
+                    <span>Dibaca {activeItem.targetCount}x</span>
                   </span>
-                  <h2 className="text-base sm:text-lg font-bold text-slate-900">{activeItem.title}</h2>
                 </div>
 
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
-                    activeDone ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-50 text-amber-800 border border-amber-200'
-                  }`}
-                >
-                  {activeDone ? <Check className="h-3.5 w-3.5" /> : null}
-                  <span>Dibaca {activeItem.targetCount}x</span>
-                </span>
+                <h2 className="text-base sm:text-xl font-bold tracking-tight text-slate-900">
+                  {activeText.title}
+                </h2>
               </div>
 
-              {activeItem.countNote && (
+              {activeText.countNote && (
                 <p className="mt-3 rounded-xl bg-[#F4FBFD] border border-[#CBEBF2] px-3.5 py-2 text-xs font-medium text-[#005F73]">
-                  Catatan: {activeItem.countNote}
+                  Catatan: {activeText.countNote}
                 </p>
               )}
 

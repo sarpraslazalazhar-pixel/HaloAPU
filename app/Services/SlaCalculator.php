@@ -18,6 +18,8 @@ class SlaCalculator
 
     private const ACTIVE_STATUSES = ['open', 'diajukan', 'baru', 'on_proses', 'in_progress', 'diproses', 'pending', 'need_revision'];
 
+    private const LEGACY_FALLBACK_MINUTES = 60;
+
     protected array $workingHours;
 
     protected array $dayMap = [
@@ -303,6 +305,218 @@ class SlaCalculator
         if ($updates !== []) {
             $sla->update($updates);
         }
+    }
+
+    /**
+     * Pratinjau perbaikan deadline dan flag SLA untuk tiket yang terlanjur memakai
+     * prioritas non-kanonik/legacy (baik yang masih aktif maupun yang sudah selesai).
+     *
+     * @return array{
+     *     sla_response_deadline: ?Carbon,
+     *     sla_resolution_deadline: ?Carbon,
+     *     sla_resolution_policy_deadline: ?Carbon,
+     *     sla_resolution_form_deadline: ?Carbon,
+     *     is_response_breached: bool,
+     *     is_resolution_breached: bool,
+     *     is_response_half_warned: bool,
+     *     is_resolution_half_warned: bool,
+     * }
+     */
+    public function previewLegacyPriorityRepair(
+        TicketSlaTracking $sla,
+        string $canonicalPriority,
+        bool $wasNonCanonical = true,
+        ?Carbon $asOf = null,
+    ): array {
+        $ticket = $sla->ticket;
+        $now = ($asOf ?? Carbon::now())->copy()->microsecond(0);
+
+        $result = [
+            'sla_response_deadline' => $sla->sla_response_deadline?->copy(),
+            'sla_resolution_deadline' => $sla->sla_resolution_deadline?->copy(),
+            'sla_resolution_policy_deadline' => $sla->sla_resolution_policy_deadline?->copy(),
+            'sla_resolution_form_deadline' => $sla->sla_resolution_form_deadline?->copy(),
+            'is_response_breached' => (bool) $sla->is_response_breached,
+            'is_resolution_breached' => (bool) $sla->is_resolution_breached,
+            'is_response_half_warned' => (bool) $sla->is_response_half_warned,
+            'is_resolution_half_warned' => (bool) $sla->is_resolution_half_warned,
+        ];
+
+        $statusLower = strtolower((string) $ticket->status);
+        $isPaused = $sla->paused_at !== null || $statusLower === 'pending';
+        $isTerminalCancelled = in_array($statusLower, ['reject', 'dibatalkan', 'batal'], true);
+
+        if ($sla->sla_response_deadline !== null) {
+            $respThreshold = SlaConfig::getThreshold($ticket->sub_unit_id, $canonicalPriority, 'respon');
+            if (! $wasNonCanonical || $respThreshold !== self::LEGACY_FALLBACK_MINUTES) {
+                $respPauseCredit = $sla->responded_at === null
+                    ? (int) $sla->total_paused_minutes
+                    : min(
+                        (int) $sla->total_paused_minutes,
+                        max(0, $this->getWorkingMinutesBetween($ticket->created_at, $sla->sla_response_deadline) - self::LEGACY_FALLBACK_MINUTES)
+                    );
+
+                $newRespDeadline = $this->addWorkingMinutes($ticket->created_at, $respThreshold + $respPauseCredit);
+                if ($newRespDeadline->gt($sla->sla_response_deadline)) {
+                    $result['sla_response_deadline'] = $newRespDeadline;
+
+                    $respState = $this->resolveLegacyRepairState(
+                        $ticket,
+                        $sla,
+                        $sla->responded_at,
+                        $isPaused,
+                        $isTerminalCancelled,
+                        (bool) $sla->is_response_breached,
+                        $newRespDeadline,
+                        $now,
+                    );
+                    $result['is_response_breached'] = $respState['breached'];
+                    $result['is_response_half_warned'] = $this->getWorkingMinutesBetween($respState['reference'], $newRespDeadline) <= intdiv($respThreshold, 2);
+                }
+            }
+        }
+
+        $oldPolicy = $this->resolutionPolicy($sla);
+        if ($sla->sla_resolution_base_deadline === null && $oldPolicy !== null) {
+            $resThreshold = SlaConfig::getThreshold($ticket->sub_unit_id, $canonicalPriority, 'penyelesaian');
+            if (! $wasNonCanonical || $resThreshold !== self::LEGACY_FALLBACK_MINUTES) {
+                $resPauseCredit = ($sla->resolved_at !== null && $wasNonCanonical)
+                    ? min(
+                        (int) $sla->total_paused_minutes,
+                        max(0, $this->getWorkingMinutesBetween($ticket->created_at, $oldPolicy) - self::LEGACY_FALLBACK_MINUTES)
+                    )
+                    : (int) $sla->total_paused_minutes;
+
+                $newPolicy = $this->addWorkingMinutes($ticket->created_at, $resThreshold + $resPauseCredit);
+                if ($newPolicy->gt($oldPolicy)) {
+                    $cols = $this->resolutionColumns($newPolicy, $sla->sla_resolution_form_deadline);
+                    $newResDeadline = $cols['sla_resolution_deadline'];
+
+                    $result['sla_resolution_deadline'] = $newResDeadline;
+                    $result['sla_resolution_policy_deadline'] = $cols['sla_resolution_policy_deadline'];
+                    $result['sla_resolution_form_deadline'] = $cols['sla_resolution_form_deadline'];
+
+                    $resState = $this->resolveLegacyRepairState(
+                        $ticket,
+                        $sla,
+                        $sla->resolved_at,
+                        $isPaused,
+                        $isTerminalCancelled,
+                        (bool) $sla->is_resolution_breached,
+                        $newResDeadline,
+                        $now,
+                    );
+                    $result['is_resolution_breached'] = $resState['breached'];
+
+                    $formWins = $cols['sla_resolution_form_deadline'] !== null
+                        && $cols['sla_resolution_policy_deadline'] !== null
+                        && $cols['sla_resolution_form_deadline']->greaterThan($cols['sla_resolution_policy_deadline']);
+
+                    if ($formWins) {
+                        $from = ($sla->sla_resolution_starts_at ?? $ticket->created_at)->timestamp;
+                        $result['is_resolution_half_warned'] = $resState['reference']->timestamp >= $from + intdiv($newResDeadline->timestamp - $from, 2);
+                    } else {
+                        $result['is_resolution_half_warned'] = $this->getWorkingMinutesBetween($resState['reference'], $newResDeadline) <= intdiv($resThreshold, 2);
+                    }
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Cek apakah hasil pratinjau perbaikan SLA berbeda dari data tersimpan saat ini.
+     *
+     * @param  array<string, mixed>  $expected
+     */
+    public function hasLegacyPriorityRepairChanges(TicketSlaTracking $sla, array $expected): bool
+    {
+        foreach (['sla_response_deadline', 'sla_resolution_deadline', 'sla_resolution_policy_deadline', 'sla_resolution_form_deadline'] as $col) {
+            if (! $this->sameNullableCarbon($sla->$col, $expected[$col] ?? null)) {
+                return true;
+            }
+        }
+
+        foreach (['is_response_breached', 'is_resolution_breached', 'is_response_half_warned', 'is_resolution_half_warned'] as $flag) {
+            if ((bool) $sla->$flag !== (bool) ($expected[$flag] ?? false)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Terapkan perbaikan deadline dan flag SLA pada tracking tiket legacy.
+     */
+    public function repairLegacyPriorityTracking(
+        TicketSlaTracking $sla,
+        string $canonicalPriority,
+        bool $wasNonCanonical = true,
+        ?Carbon $asOf = null,
+    ): bool {
+        $expected = $this->previewLegacyPriorityRepair($sla, $canonicalPriority, $wasNonCanonical, $asOf);
+        if (! $this->hasLegacyPriorityRepairChanges($sla, $expected)) {
+            return false;
+        }
+
+        $sla->update($expected);
+
+        return true;
+    }
+
+    /**
+     * @return array{reference: Carbon, breached: bool}
+     */
+    private function resolveLegacyRepairState(
+        Ticket $ticket,
+        TicketSlaTracking $sla,
+        ?Carbon $finishedAt,
+        bool $isPaused,
+        bool $isTerminalCancelled,
+        bool $wasBreached,
+        Carbon $newDeadline,
+        Carbon $now,
+    ): array {
+        if ($finishedAt !== null) {
+            return [
+                'reference' => $finishedAt,
+                'breached' => $finishedAt->gt($newDeadline),
+            ];
+        }
+
+        if ($isPaused) {
+            $pausedRef = $sla->paused_at ?? $now;
+
+            return [
+                'reference' => $pausedRef,
+                'breached' => $pausedRef->gt($newDeadline),
+            ];
+        }
+
+        if ($isTerminalCancelled) {
+            $cancelledRef = $ticket->updated_at ?? $now;
+
+            return [
+                'reference' => $cancelledRef,
+                'breached' => $wasBreached && $cancelledRef->gt($newDeadline),
+            ];
+        }
+
+        return [
+            'reference' => $now,
+            'breached' => $now->gt($newDeadline),
+        ];
+    }
+
+    private function sameNullableCarbon(?Carbon $a, ?Carbon $b): bool
+    {
+        if ($a === null || $b === null) {
+            return $a === $b;
+        }
+
+        return $a->equalTo($b);
     }
 
     /** @param array{start: Carbon, end: Carbon}|null $window */

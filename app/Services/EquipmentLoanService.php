@@ -832,7 +832,7 @@ class EquipmentLoanService
             });
         } catch (\Throwable $e) {
             if ($storedPaths !== []) {
-                Storage::disk('public')->delete($storedPaths);
+                Storage::disk('attachments')->delete($storedPaths);
             }
 
             throw $e;
@@ -992,7 +992,7 @@ class EquipmentLoanService
             });
         } catch (\Throwable $e) {
             if ($storedPaths !== []) {
-                Storage::disk('public')->delete($storedPaths);
+                Storage::disk('attachments')->delete($storedPaths);
             }
 
             throw $e;
@@ -1086,7 +1086,7 @@ class EquipmentLoanService
             });
         } catch (\Throwable $e) {
             if ($storedPaths !== []) {
-                Storage::disk('public')->delete($storedPaths);
+                Storage::disk('attachments')->delete($storedPaths);
             }
 
             throw $e;
@@ -1109,7 +1109,7 @@ class EquipmentLoanService
                 continue;
             }
 
-            $path = Storage::disk('public')->putFileAs(
+            $path = Storage::disk('attachments')->putFileAs(
                 "ticket-attachments/{$ticket->id}",
                 $file->getPathname(),
                 $file->hashName()

@@ -6,6 +6,7 @@ import type {
   DzikirPeriod,
   PrayerCity,
   QuranBookmark,
+  QuranDisplaySettings,
   QuranLastRead,
   SurahDetail,
   SurahSummary,
@@ -14,6 +15,13 @@ import type {
 export const DEFAULT_PRAYER_CITY: PrayerCity = {
   id: '1301',
   lokasi: 'KOTA JAKARTA',
+};
+
+export const DEFAULT_QURAN_DISPLAY_SETTINGS: QuranDisplaySettings = {
+  arabicSize: 28,
+  showLatin: true,
+  showTranslation: true,
+  showTajwid: true,
 };
 
 export const MAX_CACHED_SURAHS = 15;
@@ -27,6 +35,7 @@ const STORAGE_KEYS = {
   quranSurahIndex: 'haloapu.ibadah.quran.surahIndex',
   quranLastRead: 'haloapu.ibadah.quran.lastRead',
   quranBookmarks: 'haloapu.ibadah.quran.bookmarks',
+  quranDisplaySettings: 'haloapu.ibadah.quran.displaySettings',
 } as const;
 
 const MAX_CACHED_MONTHS = 2;
@@ -106,6 +115,13 @@ const quranBookmarkSchema = z.object({
   teksArab: z.string(),
   teksIndonesia: z.string(),
   createdAt: z.string(),
+});
+
+const quranDisplaySettingsSchema = z.object({
+  arabicSize: z.number().min(22).max(36),
+  showLatin: z.boolean(),
+  showTranslation: z.boolean(),
+  showTajwid: z.boolean(),
 });
 
 export interface QuranCacheStats {
@@ -371,6 +387,33 @@ export function getCachedMonthlySchedule(
   }
 }
 
+export function getCachedScheduleForDate(
+  cityId: string,
+  date: Date,
+): DailyPrayerSchedule | null {
+  const year = date.getFullYear();
+
+  const month = date.getMonth() + 1;
+
+  const day = date.getDate();
+
+  const targetDateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+  const monthly = getCachedMonthlySchedule(cityId, year, month);
+
+  if (monthly === null) {
+    return null;
+  }
+
+  for (const schedule of monthly) {
+    if (schedule.dateKey === targetDateKey) {
+      return schedule;
+    }
+  }
+
+  return null;
+}
+
 export function setCachedMonthlySchedule(
   cityId: string,
   year: number,
@@ -604,4 +647,34 @@ export function toggleQuranBookmark(input: {
   writeRawItem(STORAGE_KEYS.quranBookmarks, JSON.stringify(next));
 
   return next;
+}
+
+export function getQuranDisplaySettings(): QuranDisplaySettings {
+  const raw = readRawItem(STORAGE_KEYS.quranDisplaySettings);
+
+  if (raw === null) {
+    return DEFAULT_QURAN_DISPLAY_SETTINGS;
+  }
+
+  try {
+    const parsed = quranDisplaySettingsSchema.safeParse(JSON.parse(raw));
+
+    return parsed.success ? parsed.data : DEFAULT_QURAN_DISPLAY_SETTINGS;
+  } catch {
+    return DEFAULT_QURAN_DISPLAY_SETTINGS;
+  }
+}
+
+export function setQuranDisplaySettings(settings: QuranDisplaySettings): void {
+  const clampedSize = Math.min(36, Math.max(22, Math.round(settings.arabicSize)));
+
+  writeRawItem(
+    STORAGE_KEYS.quranDisplaySettings,
+    JSON.stringify({
+      arabicSize: clampedSize,
+      showLatin: settings.showLatin,
+      showTranslation: settings.showTranslation,
+      showTajwid: settings.showTajwid,
+    }),
+  );
 }

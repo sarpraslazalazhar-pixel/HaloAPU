@@ -18,10 +18,12 @@ import {
   clearQuranSurahCache,
   getQuranBookmarks,
   getQuranCacheStats,
+  getQuranDisplaySettings,
   getQuranLastRead,
   toggleQuranBookmark,
 } from '@/lib/ibadahStorage';
 import { fetchSurahList } from '@/lib/ibadahApi';
+import { TajwidText } from '@/Components/Ibadah/TajwidText';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 
@@ -46,6 +48,7 @@ export default function QuranListView({ basePath }: QuranListViewProps) {
 
   const [lastRead, setLastRead] = useState<QuranLastRead | null>(() => getQuranLastRead());
   const [bookmarks, setBookmarks] = useState<QuranBookmark[]>(() => getQuranBookmarks());
+  const [showTajwid, setShowTajwid] = useState<boolean>(() => getQuranDisplaySettings().showTajwid);
 
   const [cacheStats, setCacheStats] = useState<{ count: number; approxBytes: number }>(() =>
     getQuranCacheStats()
@@ -70,6 +73,7 @@ export default function QuranListView({ basePath }: QuranListViewProps) {
     void loadSurahs();
     setLastRead(getQuranLastRead());
     setBookmarks(getQuranBookmarks());
+    setShowTajwid(getQuranDisplaySettings().showTajwid);
     setCacheStats(getQuranCacheStats());
   }, [loadSurahs]);
 
@@ -167,7 +171,7 @@ export default function QuranListView({ basePath }: QuranListViewProps) {
               </div>
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 className="text-lg sm:text-xl font-bold">{lastRead.surahNamaLatin}</h2>
-                <span className="font-serif text-xl text-cyan-100" dir="rtl" lang="ar">
+                <span className="font-quran text-xl text-cyan-100 leading-normal" dir="rtl" lang="ar">
                   {lastRead.surahNamaArab}
                 </span>
               </div>
@@ -290,7 +294,7 @@ export default function QuranListView({ basePath }: QuranListViewProps) {
                 <span
                   dir="rtl"
                   lang="ar"
-                  className="shrink-0 font-serif text-xl font-semibold text-[#00768C]"
+                  className="shrink-0 font-quran text-xl text-[#00768C] leading-normal"
                 >
                   {surah.nama}
                 </span>
@@ -344,8 +348,8 @@ export default function QuranListView({ basePath }: QuranListViewProps) {
                 </div>
               </div>
 
-              <p dir="rtl" lang="ar" className="font-serif text-xl text-right leading-[2.1] text-slate-900">
-                {bm.teksArab}
+              <p dir="rtl" lang="ar" className="font-quran text-xl text-right leading-[2.3] text-slate-900">
+                <TajwidText text={bm.teksArab} enabled={showTajwid} />
               </p>
               <p className="text-sm text-slate-700 leading-relaxed">{bm.teksIndonesia}</p>
             </div>

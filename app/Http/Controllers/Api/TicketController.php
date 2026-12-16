@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
+use App\Models\ChatAttachment;
 use App\Models\FormField;
 use App\Models\RoomVehicleBooking;
+use App\Models\SlaConfig;
 use App\Models\SubUnit;
 use App\Models\SystemConfig;
 use App\Models\Ticket;
@@ -18,6 +20,7 @@ use App\Notifications\TicketCommentPushNotification;
 use App\Notifications\TicketCreatedAdminNotification;
 use App\Notifications\TicketCreatedUserNotification;
 use App\Services\BookingService;
+use App\Services\DocumentContentService;
 use App\Services\EquipmentLoanService;
 use App\Services\FormFieldDateValidator;
 use App\Services\SlaCalculator;
@@ -31,9 +34,12 @@ use App\Support\UploadValidation;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -403,229 +409,290 @@ class TicketController extends Controller
             return response()->json(['message' => 'Unauthorized'], 401);
         }
 
-        // form_data might be a JSON string if sent via FormData
-        $formData = $request->input('form_data');
-        if (is_string($formData)) {
-            $decoded = json_decode($formData, true);
-            if (is_array($decoded)) {
-                $formData = $decoded;
-            }
-        }
-        if (! is_array($formData)) {
-            $formData = [];
-        }
+        $rawIdempKey = trim((string) $request->header('X-Idempotency-Key', ''));
+        $idempCacheKey = null;
+        $idempLock = null;
 
-        $validated = $request->validate([
-            'sub_unit_id' => 'required|integer',
-            'priority' => 'nullable|string',
-        ]);
+        if ($rawIdempKey !== '' && preg_match('/^[A-Za-z0-9._:-]{8,80}$/', $rawIdempKey) === 1) {
+            $actorKey = ($user instanceof Admin ? 'admin:' : 'user:').$user->getAuthIdentifier();
+            $idempCacheKey = 'api_ticket_idemp:'.sha1($actorKey.'|'.$rawIdempKey);
 
-        $subUnit = SubUnit::find($validated['sub_unit_id']);
-        if (! $subUnit) {
-            return response()->json(['message' => 'Layanan (sub unit) tidak ditemukan.'], 404);
-        }
-
-        // Validate file attachments before saving
-        if ($request->hasFile('attachments')) {
-            $flatFiles = [];
-            foreach ($request->file('attachments') as $files) {
-                foreach (is_array($files) ? $files : [$files] as $f) {
-                    if ($f) {
-                        $flatFiles[] = $f;
-                    }
+            $existingTicketId = Cache::get($idempCacheKey);
+            if ($existingTicketId) {
+                $existingTicket = Ticket::with(['subUnit', 'assignedAdmin', 'user', 'createdByAdmin'])
+                    ->find($existingTicketId);
+                if ($existingTicket) {
+                    return response()->json([
+                        'data' => $this->formatTicket($existingTicket),
+                        'message' => 'Tiket berhasil dibuat',
+                    ], 200);
                 }
             }
-            Validator::make(
-                ['files' => $flatFiles],
-                ['files.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt'],
-                UploadValidation::messages('files.*', 3)
-            )->validate();
-        }
 
-        $apiFields = $subUnit->formFields()->get();
-        $formData = FormFieldDateValidator::validateAndNormalize($apiFields, $formData);
-        $window = TicketSlaSchedule::window(TicketSlaSchedule::inputs($subUnit, $apiFields, $formData));
-        $formDeadline = TicketSlaSchedule::extensionDeadline(TicketSlaSchedule::extensionInput($subUnit, $apiFields, $formData));
-
-        // Check asset schedule conflict BEFORE creating ticket if monitored
-        $startDT = null;
-        $endDT = null;
-        $assetName = null;
-        if ($subUnit->is_monitored) {
-            $assetName = $formData[(string) $subUnit->monitor_asset_field_id] ?? 'Aset Tidak Diketahui';
-
-            $dateStr = $subUnit->monitor_date_field_id
-                ? ($formData[(string) $subUnit->monitor_date_field_id] ?? now()->format('Y-m-d'))
-                : null;
-
-            $endDateStr = $subUnit->monitor_end_date_field_id
-                ? ($formData[(string) $subUnit->monitor_end_date_field_id] ?? $dateStr ?? now()->format('Y-m-d'))
-                : $dateStr;
-
-            $startFieldVal = $formData[(string) $subUnit->monitor_start_field_id] ?? now();
-            $endFieldVal = $formData[(string) $subUnit->monitor_end_field_id] ?? now()->addHour();
-
-            try {
-                if ($dateStr) {
-                    $startDT = Carbon::parse($dateStr.' '.Carbon::parse($startFieldVal)->format('H:i:s'));
-                    $endDT = Carbon::parse(($endDateStr ?? $dateStr).' '.Carbon::parse($endFieldVal)->format('H:i:s'));
-                } else {
-                    $startDT = Carbon::parse($startFieldVal);
-                    $endDT = Carbon::parse($endFieldVal);
-                }
-            } catch (\Throwable $e) {
+            $idempLock = Cache::lock($idempCacheKey.':lock', 30);
+            if (! $idempLock->get()) {
                 return response()->json([
-                    'message' => 'Format tanggal atau waktu peminjaman tidak valid.',
-                    'errors' => ['form_data' => ['Format tanggal atau waktu peminjaman tidak valid.']],
-                ], 422);
-            }
-
-            if ($dateStr && $endDateStr && Carbon::parse($endDateStr)->lt(Carbon::parse($dateStr))) {
-                $errField = $subUnit->monitor_end_date_field_id ?: $subUnit->monitor_date_field_id;
-                return response()->json([
-                    'message' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
-                    'errors' => ['form_data.'.$errField => ['Tanggal selesai tidak boleh sebelum tanggal mulai.']],
-                ], 422);
-            }
-
-            if ($endDT->lte($startDT)) {
-                $errField = $subUnit->monitor_end_field_id ?: $subUnit->monitor_start_field_id;
-                return response()->json([
-                    'message' => 'Waktu selesai harus lebih besar dari waktu mulai.',
-                    'errors' => ['form_data.'.$errField => ['Waktu selesai harus lebih besar dari waktu mulai.']],
-                ], 422);
-            }
-
-            if ($startDT->lt(now()->subMinutes(5))) {
-                $errField = $subUnit->monitor_date_field_id ?: $subUnit->monitor_start_field_id;
-                return response()->json([
-                    'message' => 'Tanggal atau waktu mulai tidak boleh di masa lalu.',
-                    'errors' => ['form_data.'.$errField => ['Tanggal atau waktu mulai tidak boleh di masa lalu.']],
-                ], 422);
-            }
-
-            // Cek bentrok
-            $bentrok = RoomVehicleBooking::where('nama_aset', $assetName)
-                ->whereNotIn('status', ['reject', 'dibatalkan', 'solve', 'selesai'])
-                ->where('tanggal_mulai', '<', $endDT)
-                ->where('tanggal_selesai', '>', $startDT)
-                ->exists();
-            if ($bentrok) {
-                return response()->json([
-                    'message' => 'Gagal membuat tiket',
-                    'errors' => ['form_data.'.$subUnit->monitor_asset_field_id => ['Aset ini sudah dipesan pada jam tersebut.']],
-                ], 422);
+                    'message' => 'Permintaan pembuatan tiket sedang diproses. Mohon tunggu sebentar.',
+                ], 409);
             }
         }
 
-        $slaCalculator = new SlaCalculator;
-        $isWorkingHours = $slaCalculator->isWithinWorkingHours(now());
-        $initialStatus = $isWorkingHours ? 'open' : 'pending';
-
-        $ticket = DB::transaction(function () use (
-            $request,
-            $user,
-            $validated,
-            $subUnit,
-            $formData,
-            $isWorkingHours,
-            $initialStatus,
-            $slaCalculator,
-            $window, $formDeadline,
-            $startDT,
-            $endDT,
-            $assetName
-        ) {
-            $ticket = new Ticket;
-
-            if ($user instanceof Admin) {
-                $matchedUser = User::where('username', $user->username)
-                    ->orWhere('email', $user->email)
-                    ->first();
-                $ticket->user_id = $matchedUser?->id;
-                $ticket->created_by_admin_id = $user->id;
-            } else {
-                $ticket->user_id = $user->id;
-                $ticket->created_by_admin_id = null;
-            }
-            $ticket->divisi_id = $user->divisi_id ?? null;
-            $ticket->org_unit_id = $user->org_unit_id ?? null;
-            $ticket->jabatan_id = $user->jabatan_id ?? null;
-            $ticket->sub_unit_id = $validated['sub_unit_id'];
-            $ticket->unit_id = $subUnit->unit_id;
-            $ticket->form_data = $formData;
-            $ticket->status = $initialStatus;
-            $ticket->assignment_resume_status = $isWorkingHours ? null : 'open';
-            $ticket->priority = $validated['priority'] ?? 'normal';
-            $ticket->source = 'mobile';
-            $ticket->save();
-
-            // Handle file attachments
-            if ($request->hasFile('attachments')) {
-                foreach ($request->file('attachments') as $fieldId => $files) {
-                    $filesArr = is_array($files) ? $files : [$files];
-                    foreach ($filesArr as $file) {
-                        $originalName = $file->getClientOriginalName() ?: 'attachment';
-                        $ext = $file->getClientOriginalExtension() ?: ($file->guessExtension() ?: 'jpg');
-                        if (! str_contains($originalName, '.')) {
-                            $originalName = ($originalName === 'attachment' ? 'foto_'.time() : $originalName).'.'.$ext;
-                        }
-                        $path = $file->store("ticket-attachments/{$ticket->id}", 'public');
-                        TicketAttachment::create([
-                            'ticket_id' => $ticket->id,
-                            'field_id' => is_numeric($fieldId) ? (int) $fieldId : null,
-                            'file_path' => $path,
-                            'original_name' => $originalName,
-                            'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
-                            'file_size' => $file->getSize(),
-                        ]);
+        try {
+            if ($idempCacheKey !== null) {
+                $existingTicketId = Cache::get($idempCacheKey);
+                if ($existingTicketId) {
+                    $existingTicket = Ticket::with(['subUnit', 'assignedAdmin', 'user', 'createdByAdmin'])
+                        ->find($existingTicketId);
+                    if ($existingTicket) {
+                        return response()->json([
+                            'data' => $this->formatTicket($existingTicket),
+                            'message' => 'Tiket berhasil dibuat',
+                        ], 200);
                     }
                 }
             }
 
-            // Create initial log
-            TicketLog::create([
-                'ticket_id' => $ticket->id,
-                'admin_id' => $user instanceof Admin ? $user->id : null,
-                'aksi' => 'dibuat',
-                'catatan' => 'Tiket dibuat oleh '.($user->name ?? $user->username),
-                'timestamp' => now(),
+            // form_data might be a JSON string if sent via FormData
+            $formData = $request->input('form_data');
+            if (is_string($formData)) {
+                $decoded = json_decode($formData, true);
+                if (is_array($decoded)) {
+                    $formData = $decoded;
+                }
+            }
+            if (! is_array($formData)) {
+                $formData = [];
+            }
+
+            $validated = $request->validate([
+                'sub_unit_id' => 'required|integer',
+                'priority' => SlaConfig::priorityValidationRule(),
             ]);
 
-            $slaCalculator->createTracking($ticket, $window, $formDeadline);
+            $subUnit = SubUnit::find($validated['sub_unit_id']);
+            if (! $subUnit) {
+                return response()->json(['message' => 'Layanan (sub unit) tidak ditemukan.'], 404);
+            }
 
-            // Integrasi Live Monitor (Booking Aset Generik)
-            if ($subUnit && $subUnit->is_monitored && $startDT && $endDT) {
-                RoomVehicleBooking::create([
+            // Validate file attachments before saving (supports nested attachments[fieldId][] arrays)
+            $uploadedAttachments = $request->file('attachments');
+            if (! empty($uploadedAttachments)) {
+                $flatFiles = [];
+                foreach (is_array($uploadedAttachments) ? $uploadedAttachments : [$uploadedAttachments] as $files) {
+                    foreach (is_array($files) ? $files : [$files] as $f) {
+                        if ($f instanceof UploadedFile) {
+                            $flatFiles[] = $f;
+                        }
+                    }
+                }
+                if ($flatFiles !== []) {
+                    Validator::make(
+                        ['files' => $flatFiles],
+                        ['files.*' => UploadValidation::attachmentRules(3072)],
+                        UploadValidation::messages('files.*', 3)
+                    )->validate();
+                }
+            }
+
+            $apiFields = $subUnit->formFields()->get();
+            $formData = FormFieldDateValidator::validateAndNormalize($apiFields, $formData);
+            $window = TicketSlaSchedule::window(TicketSlaSchedule::inputs($subUnit, $apiFields, $formData));
+            $formDeadline = TicketSlaSchedule::extensionDeadline(TicketSlaSchedule::extensionInput($subUnit, $apiFields, $formData));
+
+            // Check asset schedule conflict BEFORE creating ticket if monitored
+            $startDT = null;
+            $endDT = null;
+            $assetName = null;
+            if ($subUnit->is_monitored) {
+                $assetName = $formData[(string) $subUnit->monitor_asset_field_id] ?? 'Aset Tidak Diketahui';
+
+                $dateStr = $subUnit->monitor_date_field_id
+                    ? ($formData[(string) $subUnit->monitor_date_field_id] ?? now()->format('Y-m-d'))
+                    : null;
+
+                $endDateStr = $subUnit->monitor_end_date_field_id
+                    ? ($formData[(string) $subUnit->monitor_end_date_field_id] ?? $dateStr ?? now()->format('Y-m-d'))
+                    : $dateStr;
+
+                $startFieldVal = $formData[(string) $subUnit->monitor_start_field_id] ?? now();
+                $endFieldVal = $formData[(string) $subUnit->monitor_end_field_id] ?? now()->addHour();
+
+                try {
+                    if ($dateStr) {
+                        $startDT = Carbon::parse($dateStr.' '.Carbon::parse($startFieldVal)->format('H:i:s'));
+                        $endDT = Carbon::parse(($endDateStr ?? $dateStr).' '.Carbon::parse($endFieldVal)->format('H:i:s'));
+                    } else {
+                        $startDT = Carbon::parse($startFieldVal);
+                        $endDT = Carbon::parse($endFieldVal);
+                    }
+                } catch (\Throwable $e) {
+                    return response()->json([
+                        'message' => 'Format tanggal atau waktu peminjaman tidak valid.',
+                        'errors' => ['form_data' => ['Format tanggal atau waktu peminjaman tidak valid.']],
+                    ], 422);
+                }
+
+                if ($dateStr && $endDateStr && Carbon::parse($endDateStr)->lt(Carbon::parse($dateStr))) {
+                    $errField = $subUnit->monitor_end_date_field_id ?: $subUnit->monitor_date_field_id;
+                    return response()->json([
+                        'message' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
+                        'errors' => ['form_data.'.$errField => ['Tanggal selesai tidak boleh sebelum tanggal mulai.']],
+                    ], 422);
+                }
+
+                if ($endDT->lte($startDT)) {
+                    $errField = $subUnit->monitor_end_field_id ?: $subUnit->monitor_start_field_id;
+                    return response()->json([
+                        'message' => 'Waktu selesai harus lebih besar dari waktu mulai.',
+                        'errors' => ['form_data.'.$errField => ['Waktu selesai harus lebih besar dari waktu mulai.']],
+                    ], 422);
+                }
+
+                if ($startDT->lt(now()->subMinutes(5))) {
+                    $errField = $subUnit->monitor_date_field_id ?: $subUnit->monitor_start_field_id;
+                    return response()->json([
+                        'message' => 'Tanggal atau waktu mulai tidak boleh di masa lalu.',
+                        'errors' => ['form_data.'.$errField => ['Tanggal atau waktu mulai tidak boleh di masa lalu.']],
+                    ], 422);
+                }
+
+                // Cek bentrok
+                $bentrok = RoomVehicleBooking::where('nama_aset', $assetName)
+                    ->whereNotIn('status', ['reject', 'dibatalkan', 'solve', 'selesai'])
+                    ->where('tanggal_mulai', '<', $endDT)
+                    ->where('tanggal_selesai', '>', $startDT)
+                    ->exists();
+                if ($bentrok) {
+                    return response()->json([
+                        'message' => 'Gagal membuat tiket',
+                        'errors' => ['form_data.'.$subUnit->monitor_asset_field_id => ['Aset ini sudah dipesan pada jam tersebut.']],
+                    ], 422);
+                }
+            }
+
+            $slaCalculator = new SlaCalculator;
+            $isWorkingHours = $slaCalculator->isWithinWorkingHours(now());
+            $initialStatus = $isWorkingHours ? 'open' : 'pending';
+
+            $ticket = DB::transaction(function () use (
+                $request,
+                $user,
+                $validated,
+                $subUnit,
+                $formData,
+                $isWorkingHours,
+                $initialStatus,
+                $slaCalculator,
+                $window, $formDeadline,
+                $startDT,
+                $endDT,
+                $assetName
+            ) {
+                $ticket = new Ticket;
+
+                if ($user instanceof Admin) {
+                    $matchedUser = User::where('username', $user->username)
+                        ->orWhere('email', $user->email)
+                        ->first();
+                    $ticket->user_id = $matchedUser?->id;
+                    $ticket->created_by_admin_id = $user->id;
+                } else {
+                    $ticket->user_id = $user->id;
+                    $ticket->created_by_admin_id = null;
+                }
+                $ticket->divisi_id = $user->divisi_id ?? null;
+                $ticket->org_unit_id = $user->org_unit_id ?? null;
+                $ticket->jabatan_id = $user->jabatan_id ?? null;
+                $ticket->sub_unit_id = $validated['sub_unit_id'];
+                $ticket->unit_id = $subUnit->unit_id;
+                $ticket->form_data = $formData;
+                $ticket->status = $initialStatus;
+                $ticket->assignment_resume_status = $isWorkingHours ? null : 'open';
+                $ticket->priority = SlaConfig::normalizePriority($validated['priority'] ?? null);
+                $ticket->source = 'mobile';
+                $ticket->save();
+
+                // Handle file attachments (supports nested attachments[fieldId][] arrays)
+                $uploadedAttachments = $request->file('attachments');
+                if (! empty($uploadedAttachments) && is_array($uploadedAttachments)) {
+                    foreach ($uploadedAttachments as $fieldId => $files) {
+                        $filesArr = is_array($files) ? $files : [$files];
+                        foreach ($filesArr as $file) {
+                            if (! $file instanceof UploadedFile || ! $file->isValid()) {
+                                continue;
+                            }
+                            $originalName = $file->getClientOriginalName() ?: 'attachment';
+                            $ext = $file->getClientOriginalExtension()
+                                ?: (UploadValidation::extensionForMime($file->getMimeType()) ?: ($file->guessExtension() ?: ''));
+                            if (! str_contains($originalName, '.') && $ext !== '') {
+                                $baseName = $originalName === 'attachment'
+                                    ? (str_starts_with(strtolower((string) $file->getMimeType()), 'image/') ? 'foto_' : 'lampiran_').time()
+                                    : $originalName;
+                                $originalName = $baseName.'.'.$ext;
+                            }
+                            $path = $file->store("ticket-attachments/{$ticket->id}", 'attachments');
+                            TicketAttachment::create([
+                                'ticket_id' => $ticket->id,
+                                'field_id' => is_numeric($fieldId) ? (int) $fieldId : null,
+                                'file_path' => $path,
+                                'original_name' => $originalName,
+                                'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+                                'file_size' => $file->getSize(),
+                            ]);
+                        }
+                    }
+                }
+
+                // Create initial log
+                TicketLog::create([
                     'ticket_id' => $ticket->id,
-                    'tipe' => $subUnit->monitor_kategori ?? 'Lainnya',
-                    'nama_aset' => $assetName ?? 'Aset Tidak Diketahui',
-                    'tanggal_mulai' => $startDT,
-                    'tanggal_selesai' => $endDT,
-                    'status' => 'open',
+                    'admin_id' => $user instanceof Admin ? $user->id : null,
+                    'aksi' => 'dibuat',
+                    'catatan' => 'Tiket dibuat oleh '.($user->name ?? $user->username),
+                    'timestamp' => now(),
                 ]);
+
+                $slaCalculator->createTracking($ticket, $window, $formDeadline);
+
+                // Integrasi Live Monitor (Booking Aset Generik)
+                if ($subUnit && $subUnit->is_monitored && $startDT && $endDT) {
+                    RoomVehicleBooking::create([
+                        'ticket_id' => $ticket->id,
+                        'tipe' => $subUnit->monitor_kategori ?? 'Lainnya',
+                        'nama_aset' => $assetName ?? 'Aset Tidak Diketahui',
+                        'tanggal_mulai' => $startDT,
+                        'tanggal_selesai' => $endDT,
+                        'status' => 'open',
+                    ]);
+                }
+
+                return $ticket;
+            });
+
+            if ($idempCacheKey !== null) {
+                Cache::put($idempCacheKey, $ticket->id, now()->addHours(24));
             }
 
-            return $ticket;
-        });
-
-        // Notify admins and user (outside transaction)
-        try {
-            if ($ticket->user) {
-                $ticket->user->notify(new TicketCreatedUserNotification($ticket));
+            // Notify admins and user (outside transaction)
+            try {
+                if ($ticket->user) {
+                    $ticket->user->notify(new TicketCreatedUserNotification($ticket));
+                }
+            } catch (\Exception $e) {
+                // Silently ignore notification errors
             }
-        } catch (\Exception $e) {
-            // Silently ignore notification errors
+            $this->notifyAdminsNewTicket($ticket);
+
+            app(SparcIntegrationService::class)->notifyIfEligible($ticket, 'ticket.created');
+            $ticket->load(['subUnit', 'assignedAdmin', 'user', 'createdByAdmin']);
+
+            return response()->json([
+                'data' => $this->formatTicket($ticket),
+                'message' => 'Tiket berhasil dibuat',
+            ], 201);
+        } finally {
+            $idempLock?->release();
         }
-        $this->notifyAdminsNewTicket($ticket);
-
-        app(SparcIntegrationService::class)->notifyIfEligible($ticket, 'ticket.created');
-        $ticket->load(['subUnit', 'assignedAdmin', 'user', 'createdByAdmin']);
-
-        return response()->json([
-            'data' => $this->formatTicket($ticket),
-            'message' => 'Tiket berhasil dibuat',
-        ], 201);
     }
 
     /**
@@ -758,19 +825,17 @@ class TicketController extends Controller
         $responseData['attachments'] = $ticket->attachments->map(function ($att) {
             $name = $att->original_name ?: 'attachment';
             if (! str_contains($name, '.')) {
-                $ext = match (strtolower($att->mime_type ?? '')) {
-                    'image/png' => 'png',
-                    'application/pdf' => 'pdf',
-                    default => 'jpg'
-                };
-                $name = $name.'.'.$ext;
+                $ext = UploadValidation::extensionForMime($att->mime_type);
+                if ($ext !== '') {
+                    $name = $name.'.'.$ext;
+                }
             }
 
             return [
                 'id' => $att->id,
                 'fieldId' => $att->field_id,
                 'fileName' => $name,
-                'mimeType' => $att->mime_type ?: 'image/jpeg',
+                'mimeType' => $att->mime_type ?: 'application/octet-stream',
                 'fileSize' => $att->file_size,
                 'path' => 'storage/'.$att->file_path,
                 'url' => url('storage/'.$att->file_path),
@@ -797,6 +862,7 @@ class TicketController extends Controller
                     return [
                         'id' => $att->id,
                         'fileName' => $name,
+                        'mimeType' => $att->file_type ?: 'application/octet-stream',
                         'path' => 'storage/'.$att->file_path,
                         'url' => url('storage/'.$att->file_path),
                     ];
@@ -804,17 +870,16 @@ class TicketController extends Controller
                 : $log->attachments->map(function ($att) {
                     $name = $att->original_name ?: 'attachment';
                     if (! str_contains($name, '.')) {
-                        $ext = match (strtolower($att->mime_type ?? '')) {
-                            'image/png' => 'png',
-                            'application/pdf' => 'pdf',
-                            default => 'jpg'
-                        };
-                        $name = $name.'.'.$ext;
+                        $ext = UploadValidation::extensionForMime($att->mime_type);
+                        if ($ext !== '') {
+                            $name = $name.'.'.$ext;
+                        }
                     }
 
                     return [
                         'id' => $att->id,
                         'fileName' => $name,
+                        'mimeType' => $att->mime_type ?: 'application/octet-stream',
                         'path' => 'storage/'.$att->file_path,
                         'url' => url('storage/'.$att->file_path),
                     ];
@@ -888,7 +953,7 @@ class TicketController extends Controller
         $request->validate([
             'catatan' => 'required_without:attachments|nullable|string|max:1000',
             'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'attachments.*' => UploadValidation::attachmentRules(3072),
         ], UploadValidation::messages('attachments.*', 3, 3));
 
         $storedPaths = [];
@@ -907,7 +972,7 @@ class TicketController extends Controller
                             continue;
                         }
 
-                        $path = $file->store("ticket-attachments/{$ticket->id}", 'public');
+                        $path = $file->store("ticket-attachments/{$ticket->id}", 'attachments');
                         $storedPaths[] = $path;
 
                         TicketAttachment::create([
@@ -929,7 +994,7 @@ class TicketController extends Controller
                 return $log;
             });
         } catch (\Throwable $e) {
-            Storage::disk('public')->delete($storedPaths);
+            Storage::disk('attachments')->delete($storedPaths);
 
             throw $e;
         }
@@ -1300,7 +1365,7 @@ class TicketController extends Controller
         $request->validate([
             'catatan' => 'required|string|max:1000',
             'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'attachments.*' => UploadValidation::attachmentRules(3072),
         ], UploadValidation::messages('attachments.*', 3, 3));
 
         try {
@@ -1327,7 +1392,7 @@ class TicketController extends Controller
                         continue;
                     }
 
-                    $path = $file->store("ticket-attachments/{$locked->id}", 'public');
+                    $path = $file->store("ticket-attachments/{$locked->id}", 'attachments');
                     TicketAttachment::create([
                         'ticket_id' => $locked->id,
                         'field_id' => null,
@@ -1432,7 +1497,7 @@ class TicketController extends Controller
             'status' => 'required|in:open,on_proses,solve,reject,dibatalkan,pending',
             'catatan' => 'nullable|string|max:1000',
             'general_attachments' => 'nullable|array|max:3',
-            'general_attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'general_attachments.*' => UploadValidation::attachmentRules(3072),
         ], UploadValidation::messages('general_attachments.*', 3, 3));
 
         try {
@@ -1831,43 +1896,38 @@ class TicketController extends Controller
         }
     }
 
-    /**
-     * Serve attachment file with CORS headers for Flutter Mobile & Web
-     */
     public function serveAttachment(Request $request)
     {
-        $path = $request->query('path');
-        if (! $path) {
-            return response()->json(['message' => 'Path file tidak disertakan'], 400);
+        $path = $request->validate(['path' => 'required|string|max:2048'])['path'];
+        $path = preg_replace('/^(storage\/|public\/|\/)+/', '', $path);
+        abort_if($path === '' || str_contains($path, '\\') || preg_match('~[\x00-\x1f\x7f]|(?:^|/)\.\.?(?:/|$)~', $path), 404);
+
+        if (preg_match('~^avatars/[^/]+\.(?:png|jpe?g|webp|gif)$~i', $path)) {
+            $disk = Storage::disk('public');
+            abort_unless($disk->exists($path), 404);
+
+            return $disk->response($path, headers: ['X-Content-Type-Options' => 'nosniff']);
         }
 
-        // Hapus prefix storage/ atau public/ jika ada
-        $cleanPath = preg_replace('/^(storage\/|public\/|\/)+/', '', $path);
+        $actor = $request->user();
+        $attachment = TicketAttachment::with('ticket')->where('file_path', $path)->first();
+        if ($attachment) {
+            $ticket = $attachment->ticket;
+            abort_unless($ticket && match (true) {
+                $actor instanceof User => $ticket->isOwnedByUser($actor) || (int) $ticket->penerima_alat_user_id === (int) $actor->id,
+                $actor instanceof Admin => $actor->hasRole(['Admin', 'admin']) || $ticket->isAccessibleBy($actor),
+                default => false,
+            }, 403);
 
-        // Path traversal protection
-        if (str_contains($cleanPath, '..') || str_contains($cleanPath, '\\')) {
-            return response()->json(['message' => 'Path file tidak valid'], 400);
+            return DocumentContentService::streamInlineOrDownload($path, $attachment->original_name ?: basename($path), $attachment->mime_type);
         }
 
-        $headers = [
-            'Access-Control-Allow-Origin' => '*',
-            'Access-Control-Allow-Methods' => 'GET, OPTIONS',
-            'Access-Control-Allow-Headers' => '*',
-        ];
+        $attachment = ChatAttachment::with('message.conversation')->where('file_path', $path)->firstOrFail();
+        $conversation = $attachment->message?->conversation;
+        abort_unless($conversation, 404);
+        Gate::forUser($actor)->authorize('view', $conversation);
 
-        if (Storage::disk('public')->exists($cleanPath)) {
-            return response()->file(Storage::disk('public')->path($cleanPath), $headers);
-        }
-
-        if (file_exists(storage_path('app/public/'.$cleanPath))) {
-            return response()->file(storage_path('app/public/'.$cleanPath), $headers);
-        }
-
-        if (file_exists(public_path('storage/'.$cleanPath))) {
-            return response()->file(public_path('storage/'.$cleanPath), $headers);
-        }
-
-        return response()->json(['message' => 'File tidak ditemukan: '.$cleanPath], 404);
+        return DocumentContentService::streamInlineOrDownload($path, $attachment->file_name ?: basename($path), $attachment->file_type);
     }
 
     /**
@@ -1922,9 +1982,9 @@ class TicketController extends Controller
             'kondisi_serah' => 'nullable|string|in:baik,rusak,tidak_lengkap',
             'catatan_serah' => 'nullable|string|max:1000',
             'lampiran' => 'nullable|array|max:3',
-            'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'lampiran.*' => UploadValidation::attachmentRules(3072),
             'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'attachments.*' => UploadValidation::attachmentRules(3072),
         ], array_merge(
             UploadValidation::messages('lampiran.*', 3, 3),
             UploadValidation::messages('attachments.*', 3, 3)
@@ -1984,9 +2044,9 @@ class TicketController extends Controller
             'catatan_pengajuan_kembali' => 'nullable|string|max:1000',
             'catatan' => 'nullable|string|max:1000',
             'lampiran' => 'nullable|array|max:3',
-            'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'lampiran.*' => UploadValidation::attachmentRules(3072),
             'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'attachments.*' => UploadValidation::attachmentRules(3072),
         ], array_merge(
             UploadValidation::messages('lampiran.*', 3, 3),
             UploadValidation::messages('attachments.*', 3, 3)
@@ -2046,9 +2106,9 @@ class TicketController extends Controller
             'kondisi_kembali' => 'nullable|string|in:baik,rusak,tidak_lengkap',
             'catatan_kembali' => 'nullable|string|max:1000',
             'lampiran' => 'nullable|array|max:3',
-            'lampiran.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'lampiran.*' => UploadValidation::attachmentRules(3072),
             'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:3072|extensions:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv,txt',
+            'attachments.*' => UploadValidation::attachmentRules(3072),
         ], array_merge(
             UploadValidation::messages('lampiran.*', 3, 3),
             UploadValidation::messages('attachments.*', 3, 3)
@@ -2245,14 +2305,15 @@ class TicketController extends Controller
             return response()->json(['message' => 'Kamu tidak memiliki hak akses ke tiket ini.'], 403);
         }
 
-        $request->validate([
-            'priority' => 'required|string',
+        $validated = $request->validate([
+            'priority' => SlaConfig::priorityValidationRule(required: true),
         ]);
 
-        $ticket = DB::transaction(function () use ($ticket, $request, $admin) {
+        $newPriority = SlaConfig::normalizePriority($validated['priority']);
+
+        $ticket = DB::transaction(function () use ($ticket, $newPriority, $admin) {
             $ticket = Ticket::lockForUpdate()->findOrFail($ticket->id);
             $oldPriority = $ticket->priority;
-            $newPriority = $request->priority;
 
             if ($oldPriority !== $newPriority) {
                 $ticket->update(['priority' => $newPriority]);
@@ -2267,7 +2328,7 @@ class TicketController extends Controller
                 'ticket_id' => $ticket->id,
                 'admin_id' => $admin->id,
                 'aksi' => 'update_priority',
-                'catatan' => 'Prioritas diubah dari '.($oldPriority ?? 'normal')." menjadi $newPriority oleh Admin ".($admin->name ?: $admin->username),
+                'catatan' => 'Prioritas diubah dari '.($oldPriority ?? 'Belum diset')." menjadi $newPriority oleh Admin ".($admin->name ?: $admin->username),
                 'timestamp' => now(),
             ]);
 

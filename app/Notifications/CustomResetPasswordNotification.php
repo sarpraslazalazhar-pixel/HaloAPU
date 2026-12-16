@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Services\AccountPasswordService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -28,7 +29,7 @@ class CustomResetPasswordNotification extends Notification
 
     public function toWhatsApp($notifiable)
     {
-        $url = url('/reset-password/' . $this->token . '?email=' . urlencode($notifiable->email));
+        $url = $this->resetUrl($notifiable);
         $name = $notifiable->name ?? $notifiable->username ?? 'Pengguna';
         return [
             'receiver' => $notifiable->no_wa,
@@ -38,7 +39,7 @@ class CustomResetPasswordNotification extends Notification
 
     public function toMail($notifiable)
     {
-        $url = url('/reset-password/' . $this->token . '?email=' . urlencode($notifiable->email));
+        $url = $this->resetUrl($notifiable);
 
         return (new MailMessage)
             ->subject('Permintaan Reset Password - Halo APU')
@@ -48,5 +49,14 @@ class CustomResetPasswordNotification extends Notification
             ->line('Link reset password ini akan kedaluwarsa dalam 60 menit.')
             ->line('Jika kamu tidak merasa meminta reset password, kamu dapat mengabaikan email ini dan akun kamu akan tetap aman.')
             ->salutation('Salam hormat, Tim Halo APU');
+    }
+
+    private function resetUrl($notifiable): string
+    {
+        return route('password.reset', [
+            'token' => $this->token,
+            'email' => $notifiable->email,
+            'broker' => AccountPasswordService::brokerFor($notifiable),
+        ]);
     }
 }

@@ -54,11 +54,12 @@ Route::get('/system/notification-sound', [SystemConfigController::class, 'serveN
 
 // Storage fallback when public/storage symlink is missing on Windows
 Route::withoutMiddleware(['web'])->get('/storage/{path}', function ($path) {
+    abort_if(preg_match('~^(?:ticket-attachments|chat[_-]attachments)(?:/|$)~i', $path), 404);
     $basePath = realpath(storage_path('app/public'));
     $targetPath = storage_path('app/public/'.$path);
     $realPath = realpath($targetPath);
 
-    if (! $realPath || ! $basePath || ! str_starts_with($realPath, $basePath) || is_dir($realPath)) {
+    if (! $realPath || ! $basePath || ! str_starts_with($realPath, $basePath.DIRECTORY_SEPARATOR) || is_dir($realPath)) {
         abort(404);
     }
 

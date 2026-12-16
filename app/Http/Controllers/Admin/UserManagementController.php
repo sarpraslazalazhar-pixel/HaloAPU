@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\AccountDeviceService;
+use App\Services\AccountPasswordService;
 use App\Services\UserAccountStatusService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -103,7 +105,7 @@ class UserManagementController extends Controller
             ]);
 
             if (!empty($validated['password'])) {
-                $user->update(['password' => Hash::make($validated['password'])]);
+                AccountPasswordService::change($user, $validated['password']);
             }
 
             if (array_key_exists('is_active', $validated)) {
@@ -116,13 +118,7 @@ class UserManagementController extends Controller
 
     public function resetDevice(User $user)
     {
-        $user->update([
-            'device_id' => null,
-            'device_name' => null,
-        ]);
-
-        // Also clear account_devices records
-        $user->devices()->delete();
+        AccountDeviceService::reset($user);
 
         return back()->with('success', 'Kunci perangkat user ' . ($user->name ?? $user->username) . ' berhasil dibuka / di-reset.');
     }

@@ -7,6 +7,8 @@ use App\Models\SystemConfig;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
 class DeviceUnlockTest extends TestCase
@@ -39,16 +41,24 @@ class DeviceUnlockTest extends TestCase
         SystemConfig::setValue('device_lock_max_devices', 1);
 
         $admin = Admin::factory()->create(['password' => bcrypt('password')]);
+        $admin->givePermissionTo(Permission::findOrCreate('akses-manajemen-akun', 'admin'));
         $user = User::factory()->create(['password' => bcrypt('password')]);
         $this->bindDevice($user, 'device-lama');
 
+        $oldToken = $this->loginAs($user, 'device-lama')->assertOk()->json('data.token');
         $this->loginAs($user, 'device-baru')->assertStatus(403)->assertJson(['error_code' => 'DEVICE_MISMATCH']);
+
+        $this->actingAs(Admin::factory()->create(), 'sanctum')
+            ->postJson("/api/admin/users/{$user->id}/reset-device")
+            ->assertForbidden();
 
         $this->actingAs($admin, 'sanctum')
             ->postJson("/api/admin/users/{$user->id}/reset-device")
             ->assertOk();
 
         $this->assertDatabaseCount('account_devices', 0);
+        Auth::forgetGuards();
+        $this->withToken($oldToken)->getJson('/api/user')->assertUnauthorized();
         $this->loginAs($user, 'device-baru')->assertOk();
     }
 

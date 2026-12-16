@@ -49,7 +49,7 @@ class DocumentReaderAndPreviewTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
-        Storage::fake('public');
+        Storage::fake('attachments');
 
         Role::firstOrCreate(['name' => 'superadmin', 'guard_name' => 'admin']);
         Role::firstOrCreate(['name' => 'Koordinator', 'guard_name' => 'admin']);
@@ -101,7 +101,7 @@ class DocumentReaderAndPreviewTest extends TestCase
 
     private function putDocxInPublicStorage(string $relativePath, string $documentXml): string
     {
-        $fullPath = Storage::disk('public')->path($relativePath);
+        $fullPath = Storage::disk('attachments')->path($relativePath);
         $dir = dirname($fullPath);
         if (! is_dir($dir)) {
             mkdir($dir, 0777, true);
@@ -150,7 +150,7 @@ class DocumentReaderAndPreviewTest extends TestCase
 
     private function putSampleXlsxInPublicStorage(string $relativePath): string
     {
-        $fullPath = Storage::disk('public')->path($relativePath);
+        $fullPath = Storage::disk('attachments')->path($relativePath);
         $dir = dirname($fullPath);
         if (! is_dir($dir)) {
             mkdir($dir, 0777, true);
@@ -218,7 +218,7 @@ class DocumentReaderAndPreviewTest extends TestCase
 
     private function putZipWithEntries(string $relativePath, array $entries): string
     {
-        $fullPath = Storage::disk('public')->path($relativePath);
+        $fullPath = Storage::disk('attachments')->path($relativePath);
         $dir = dirname($fullPath);
         if (! is_dir($dir)) {
             mkdir($dir, 0777, true);
@@ -288,9 +288,9 @@ class DocumentReaderAndPreviewTest extends TestCase
         $this->assertSame(['A', 'B'], $bounded['sheets'][0]['columns']);
 
         // CSV test
-        Storage::disk('public')->put('sheets/rekap.csv', "Nama,Unit\nAndi,IT\nBudi,Keuangan\n");
+        Storage::disk('attachments')->put('sheets/rekap.csv', "Nama,Unit\nAndi,IT\nBudi,Keuangan\n");
         $csvPreview = DocumentContentService::extractSpreadsheetPreview(
-            Storage::disk('public')->path('sheets/rekap.csv'),
+            Storage::disk('attachments')->path('sheets/rekap.csv'),
             'csv'
         );
         $this->assertSame('csv', $csvPreview['extension']);
@@ -312,7 +312,7 @@ class DocumentReaderAndPreviewTest extends TestCase
             'wajib' => false,
         ]);
 
-        Storage::disk('public')->put("ticket-attachments/{$ticket->id}/surat.pdf", '%PDF-1.4 mock');
+        Storage::disk('attachments')->put("ticket-attachments/{$ticket->id}/surat.pdf", '%PDF-1.4 mock');
         $pdfAttachment = TicketAttachment::create([
             'ticket_id' => $ticket->id,
             'file_path' => "ticket-attachments/{$ticket->id}/surat.pdf",
@@ -376,7 +376,7 @@ class DocumentReaderAndPreviewTest extends TestCase
             'body' => 'Terlampir CSV jadwal.',
         ]);
 
-        Storage::disk('public')->put('chat-attachments/jadwal.csv', "Hari,Ruang\nSenin,Lab 1\n");
+        Storage::disk('attachments')->put('chat-attachments/jadwal.csv', "Hari,Ruang\nSenin,Lab 1\n");
         $csvAttachment = ChatAttachment::create([
             'message_id' => $message->id,
             'file_name' => 'jadwal.csv',
@@ -486,7 +486,7 @@ class DocumentReaderAndPreviewTest extends TestCase
             'wajib' => false,
         ]);
 
-        Storage::disk('public')->put("ticket-attachments/{$ticket->id}/foto.png", 'fake-png');
+        Storage::disk('attachments')->put("ticket-attachments/{$ticket->id}/foto.png", 'fake-png');
         TicketAttachment::create([
             'ticket_id' => $ticket->id,
             'file_path' => "ticket-attachments/{$ticket->id}/foto.png",
@@ -687,7 +687,7 @@ class DocumentReaderAndPreviewTest extends TestCase
         $this->assertStringNotContainsString('text/html', strtolower((string) $ticketViewRes->headers->get('Content-Type')));
 
         // 4. Even if an existing DB row claims mime_type=text/html, viewAttachment refuses inline & forces download + nosniff
-        Storage::disk('public')->put("ticket-attachments/{$ticket->id}/legacy.html", '<html><script>alert(1)</script></html>');
+        Storage::disk('attachments')->put("ticket-attachments/{$ticket->id}/legacy.html", '<html><script>alert(1)</script></html>');
         $legacyHtmlAtt = TicketAttachment::create([
             'ticket_id' => $ticket->id,
             'file_path' => "ticket-attachments/{$ticket->id}/legacy.html",

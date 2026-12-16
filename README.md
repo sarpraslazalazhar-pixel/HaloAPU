@@ -4,12 +4,12 @@ Halo APU is a modern web application built with the robust Laravel framework on 
 
 ## 🛠️ Technology Stack
 
-- **Backend:** [Laravel](https://laravel.com/) (PHP Framework)
-- **Frontend:** [React](https://react.dev/) + [Inertia.js](https://inertiajs.com/)
+- **Backend:** [Laravel 13](https://laravel.com/) (PHP Framework, Reverb, Sanctum, Spatie Permission, Pulse)
+- **Frontend:** [React 19](https://react.dev/) + [Inertia.js v3](https://inertiajs.com/) + TypeScript
 - **Styling:** [Tailwind CSS v4](https://tailwindcss.com/)
 - **UI Components:** [Shadcn UI](https://ui.shadcn.com/)
 - **Icons:** [Lucide React](https://lucide.dev/)
-- **Build Tool:** [Vite](https://vitejs.dev/)
+- **Build Tool:** [Vite 8](https://vitejs.dev/)
 
 ## 🚀 Getting Started
 
@@ -18,7 +18,7 @@ Follow these steps to set up the project locally.
 ### Prerequisites
 
 Ensure you have the following installed on your machine:
-- PHP >= 8.2
+- PHP >= 8.3
 - Composer
 - Node.js & npm
 - MySQL / PostgreSQL (or your preferred database)
@@ -74,10 +74,22 @@ Ensure you have the following installed on your machine:
 
 ## 📁 Project Structure
 
-- `app/` - Laravel backend logic (Controllers, Models, etc.)
-- `resources/js/` - React frontend code (Pages, Components, Layouts)
-- `routes/` - Application routing (web.php for Inertia routes)
-- `database/` - Migrations and seeders
+- `app/` - Laravel backend logic (Controllers, Models, Services, Channels, Notifications, Commands)
+- `resources/js/` - React frontend code (Pages, Components, Layouts, Hooks, Libs)
+- `routes/` - Application routing (`web.php`, `api.php`, `channels.php`, `console.php`)
+- `database/` - Migrations, factories, and seeders
+- `docs/` - Dokumentasi teknis terpusat, arsitektur, panduan cPanel, changelog, dan spesifikasi 10 modul (`docs/modules/`)
+- `AGENTS.md` & `CLAUDE.md` - Panduan proyek serta aturan pembaruan dokumentasi untuk coding agent
+
+## 📚 Dokumentasi Lengkap
+
+Seluruh spesifikasi fitur, alur hak akses, endpoint, serta riwayat perbaikan tercatat di direktori `docs/`:
+
+- **Indeks & Peta 10 Modul**: [`docs/README.md`](docs/README.md)
+- **Arsitektur Sistem & Multi-Guard**: [`docs/architecture.md`](docs/architecture.md)
+- **Changelog Lintas Modul**: [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
+- **Panduan Deploy cPanel**: [`docs/deploy-cpanel.md`](docs/deploy-cpanel.md)
+- **Panduan Coding Agent**: [`AGENTS.md`](AGENTS.md) & [`CLAUDE.md`](CLAUDE.md)
 
 ## Live Monitor
 

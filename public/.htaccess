@@ -36,6 +36,7 @@
     </IfModule>
 
     RewriteEngine On
+    RewriteRule ^storage/(ticket-attachments|chat[_-]attachments)(/|$) - [F,L,NC]
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .

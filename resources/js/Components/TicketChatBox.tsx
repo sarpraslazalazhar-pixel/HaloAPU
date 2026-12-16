@@ -417,7 +417,7 @@ export function TicketChatBox({
           </div>
           <p className="text-sm font-semibold text-sky-900">Lepas file atau gambar di sini</p>
           <p className="text-xs text-sky-700">
-            Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, WEBP, PDF, DOC, DOCX, XLS, XLSX, CSV)
+            Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, WEBP, PDF, Word, Excel, PowerPoint, CSV, ZIP)
           </p>
         </div>
       )}

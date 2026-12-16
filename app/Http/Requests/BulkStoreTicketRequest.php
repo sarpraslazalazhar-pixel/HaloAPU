@@ -7,6 +7,7 @@ use App\Models\SubUnit;
 use App\Services\FormFieldDateValidator;
 use App\Services\TicketFormEditor;
 use App\Services\TicketSlaSchedule;
+use App\Support\UploadValidation;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Validator as ValidatorFacade;
@@ -385,10 +386,11 @@ class BulkStoreTicketRequest extends FormRequest
 
         $type = $field ? 'field' : 'general';
 
+        $invalidMsg = 'Tipe lampiran tidak diizinkan.';
         $rules = match (true) {
-            $type === 'general' => ['file', 'extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv', 'mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt'],
-            $field->tipe_field === 'upload_gambar' => ['file', 'mimes:jpg,jpeg,png'],
-            default => ['file', 'extensions:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv', 'mimes:jpg,jpeg,png,pdf,doc,docx,xls,xlsx,csv,txt'],
+            $type === 'general' => UploadValidation::attachmentRules(2048, invalidMessage: $invalidMsg),
+            $field->tipe_field === 'upload_gambar' => UploadValidation::imageRules(2048),
+            default => UploadValidation::attachmentRules(2048, invalidMessage: $invalidMsg),
         };
 
         $probe = ValidatorFacade::make(

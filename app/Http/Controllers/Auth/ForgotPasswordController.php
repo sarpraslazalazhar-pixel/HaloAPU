@@ -5,10 +5,11 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\User;
+use App\Services\AccountPasswordService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class ForgotPasswordController extends Controller
@@ -58,48 +59,41 @@ class ForgotPasswordController extends Controller
 
     public function showResetForm(Request $request, $token)
     {
+        if (! in_array($request->query('broker'), ['users', 'admins'], true)) {
+            return redirect()->route('password.request')->withErrors([
+                'email' => 'Tautan reset tidak berlaku. Silakan minta tautan baru.',
+            ]);
+        }
+
         return Inertia::render('Auth/ResetPassword', [
             'token' => $token,
             'email' => $request->email,
+            'broker' => $request->query('broker'),
         ]);
     }
 
     public function resetPassword(Request $request)
     {
-        $request->validate([
-            'token' => 'required',
+        $validated = $request->validate([
+            'token' => 'required|string',
             'email' => 'required|email',
-            'password' => 'required|min:6|confirmed',
+            'broker' => ['required', Rule::in(['users', 'admins'])],
+            'password' => 'required|string|min:8|confirmed',
         ]);
 
+        $broker = $validated['broker'];
+        $model = $broker === 'admins' ? Admin::class : User::class;
         $credentials = $request->only('email', 'password', 'password_confirmation', 'token');
-
-        $status = Password::broker('users')->reset(
-            $credentials,
-            function ($user, $password) {
-                $user->forceFill([
-                    'password' => Hash::make($password)
-                ])->setRememberToken(\Illuminate\Support\Str::random(60));
-
-                $user->save();
+        $status = DB::transaction(function () use ($model, $broker, $credentials) {
+            if (! $model::query()->where('email', $credentials['email'])->lockForUpdate()->first()) {
+                return Password::INVALID_USER;
             }
-        );
 
-        if ($status === Password::INVALID_USER || $status === Password::INVALID_TOKEN) {
-            $adminStatus = Password::broker('admins')->reset(
+            return Password::broker($broker)->reset(
                 $credentials,
-                function ($admin, $password) {
-                    $admin->forceFill([
-                        'password' => Hash::make($password)
-                    ])->setRememberToken(\Illuminate\Support\Str::random(60));
-
-                    $admin->save();
-                }
+                fn (User|Admin $account, string $password) => AccountPasswordService::change($account, $password),
             );
-            if ($adminStatus === Password::PASSWORD_RESET) {
-                $status = $adminStatus;
-            }
-        }
+        });
 
         return $status === Password::PASSWORD_RESET
             ? redirect()->route('login')->with('success', 'Password berhasil direset. Silakan masuk dengan password baru.')

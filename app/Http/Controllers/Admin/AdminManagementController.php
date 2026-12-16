@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
+use App\Services\AccountDeviceService;
+use App\Services\AccountPasswordService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -114,7 +116,7 @@ class AdminManagementController extends Controller
         ]);
 
         if (!empty($validated['password'])) {
-            $admin->update(['password' => Hash::make($validated['password'])]);
+            AccountPasswordService::change($admin, $validated['password']);
         }
 
         $admin->syncRoles([$validated['role']]);
@@ -157,13 +159,7 @@ class AdminManagementController extends Controller
     public function resetDevice(Admin $manajemen_operator)
     {
         $admin = $manajemen_operator;
-        $admin->update([
-            'device_id' => null,
-            'device_name' => null,
-        ]);
-
-        // Also clear account_devices records
-        $admin->devices()->delete();
+        AccountDeviceService::reset($admin);
 
         return back()->with('success', 'Kunci perangkat admin ' . ($admin->name ?? $admin->username) . ' berhasil dibuka / di-reset.');
     }

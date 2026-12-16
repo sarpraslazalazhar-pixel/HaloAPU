@@ -131,5 +131,5 @@ Route::prefix('integrations/sparc')
         Route::post('tickets/{id}/reply', [SparcIntegrationController::class, 'reply']);
         Route::post('tickets/{id}/publish-reminder', [SparcIntegrationController::class, 'publishReminder']);
         Route::post('tickets/{id}/deliverable', [SparcIntegrationController::class, 'updateDeliverable']);
-        Route::get('attachments/{attachment}', [SparcIntegrationController::class, 'streamAttachment']);
+        Route::get('attachments/{attachment}', [SparcIntegrationController::class, 'streamAttachment'])->name('sparc.attachments.stream');
     });

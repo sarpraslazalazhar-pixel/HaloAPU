@@ -86,6 +86,7 @@ class MobileSessionAndLoginTest extends TestCase
             ->postJson('/api/login', [
                 'email' => $userB->email,
                 'password' => 'secret123',
+                'device_id' => 'user-b-test-device',
             ])
             ->assertOk()
             ->assertJsonStructure([
@@ -125,7 +126,7 @@ class MobileSessionAndLoginTest extends TestCase
         $user->fcm_token = 'fcm-token-device-1';
         $user->save();
 
-        $token = $user->createToken('mobile-app-token')->plainTextToken;
+        $token = $user->createToken('test-session')->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/logout')
@@ -172,7 +173,7 @@ class MobileSessionAndLoginTest extends TestCase
         $admin->fcm_token = 'admin-fcm-1';
         $admin->save();
 
-        $token = $admin->createToken('mobile-app-token')->plainTextToken;
+        $token = $admin->createToken('test-session')->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/logout')

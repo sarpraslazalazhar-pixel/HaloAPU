@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Models\Conversation;
+use App\Models\FormField;
 use App\Models\SubUnit;
 use App\Models\Ticket;
 use App\Models\Unit;
@@ -14,6 +15,8 @@ use Illuminate\Http\Exceptions\PostTooLargeException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class AttachmentUploadLimitTest extends TestCase
@@ -54,7 +57,7 @@ class AttachmentUploadLimitTest extends TestCase
 
     public function test_upload_file_2_91mb_succeeds_across_chat_and_ticket_replies(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
 
         $user = User::factory()->create();
         $admin = Admin::factory()->create(['username' => 'operator_upload']);
@@ -111,7 +114,7 @@ class AttachmentUploadLimitTest extends TestCase
 
     public function test_upload_over_3mb_returns_indonesian_size_error(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
 
         $user = User::factory()->create();
         $admin = Admin::factory()->create(['username' => 'operator_limit']);
@@ -235,6 +238,211 @@ class AttachmentUploadLimitTest extends TestCase
             $this->assertNotFalse($content);
             $this->assertStringContainsString('upload_max_filesize = 10M', $content);
             $this->assertStringContainsString('post_max_size = 20M', $content);
+        }
+    }
+
+    /**
+     * Create a real disk-backed UploadedFile with actual file bytes so PHP finfo
+     * runs identically to real HTTP uploads (no fake MIME override).
+     *
+     * @param  list<string>  $cleanupPaths
+     */
+    private function realUploadedFile(string $originalName, string $content, array &$cleanupPaths): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'upl_');
+        file_put_contents($path, $content);
+        $cleanupPaths[] = $path;
+
+        return new UploadedFile($path, $originalName, null, null, true);
+    }
+
+    /**
+     * Create a real ZIP-backed OOXML file (.docx/.xlsx/.pptx) whose finfo MIME is application/zip.
+     *
+     * @param  list<string>  $cleanupPaths
+     */
+    private function realZipOfficeUpload(string $originalName, array &$cleanupPaths): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'ooxml_');
+        $zip = new \ZipArchive;
+        $zip->open($path, \ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+        $zip->close();
+        $cleanupPaths[] = $path;
+
+        return new UploadedFile($path, $originalName, null, null, true);
+    }
+
+    public function test_mobile_api_accepts_pdf_word_excel_pptx_and_real_ooxml_zip_containers(): void
+    {
+        Storage::fake('attachments');
+        Role::firstOrCreate(['name' => 'Operator', 'guard_name' => 'admin']);
+
+        $user = User::factory()->create();
+        $admin = Admin::factory()->create(['username' => 'operator_mobile_docs']);
+        $admin->assignRole('Operator');
+
+        $unit = Unit::create(['nama_unit' => 'Layanan Dokumen', 'deskripsi' => 'Unit', 'aktif' => true]);
+        $admin->units()->attach($unit->id);
+
+        $subUnit = SubUnit::create([
+            'unit_id' => $unit->id,
+            'nama_layanan' => 'Peminjaman & Berkas',
+            'deskripsi' => 'Layanan',
+            'aktif' => true,
+            'is_revision_enabled' => true,
+            'wajib_kembali' => true,
+        ]);
+
+        $textField = FormField::create([
+            'sub_unit_id' => $subUnit->id,
+            'label' => 'Judul',
+            'tipe_field' => 'teks_pendek',
+            'wajib' => true,
+            'urutan' => 1,
+        ]);
+
+        $uploadField = FormField::create([
+            'sub_unit_id' => $subUnit->id,
+            'label' => 'Dokumen',
+            'tipe_field' => 'upload_file',
+            'wajib' => false,
+            'urutan' => 2,
+        ]);
+
+        $cleanupPaths = [];
+        try {
+            $ole2Header = "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1".str_repeat("\x00", 64);
+
+            // 1. Mobile ticket creation with real PDF, OOXML DOCX (finfo=application/zip), XLSX, PPTX
+            Sanctum::actingAs($user, ['*']);
+            $createRes = $this->post('/api/tickets', [
+                'sub_unit_id' => $subUnit->id,
+                'form_data' => json_encode([(string) $textField->id => 'Pengajuan dokumen']),
+                'attachments' => [
+                    $uploadField->id => [
+                        $this->realUploadedFile('surat.pdf', "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF", $cleanupPaths),
+                        $this->realZipOfficeUpload('proposal.docx', $cleanupPaths),
+                        $this->realZipOfficeUpload('anggaran.xlsx', $cleanupPaths),
+                        $this->realZipOfficeUpload('presentasi.pptx', $cleanupPaths),
+                    ],
+                ],
+            ], ['Accept' => 'application/json']);
+
+            $createRes->assertCreated();
+            $ticketId = (string) $createRes->json('data.id');
+
+            // Verify GET /api/tickets/{id} reports real document mimeType (never image/jpeg)
+            $detailRes = $this->getJson("/api/tickets/{$ticketId}")->assertOk();
+            $detailAttachments = $detailRes->json('data.attachments');
+            $this->assertCount(4, $detailAttachments);
+            foreach ($detailAttachments as $att) {
+                $this->assertNotSame('image/jpeg', $att['mimeType']);
+            }
+
+            // 2. Reply ticket with legacy OLE2 .doc, .xls, .ppt
+            $this->post("/api/tickets/{$ticketId}/reply", [
+                'catatan' => 'Kirim legacy office',
+                'attachments' => [
+                    $this->realUploadedFile('lama.doc', $ole2Header, $cleanupPaths),
+                    $this->realUploadedFile('lama.xls', $ole2Header, $cleanupPaths),
+                    $this->realUploadedFile('lama.ppt', $ole2Header, $cleanupPaths),
+                ],
+            ], ['Accept' => 'application/json'])->assertCreated();
+
+            // 3. Chat API message with .pptx, .rtf, .csv, .zip
+            $conversation = Conversation::where('ticket_id', str_replace('-', '', $ticketId))->firstOrFail();
+            foreach ([
+                $this->realZipOfficeUpload('chat-slide.pptx', $cleanupPaths),
+                $this->realUploadedFile('memo.rtf', "{\\rtf1\\ansi Memo layanan\\par}\n", $cleanupPaths),
+                $this->realUploadedFile('data.csv', "kolom1,kolom2\n1,2\n", $cleanupPaths),
+                $this->realZipOfficeUpload('paket.zip', $cleanupPaths),
+            ] as $chatFile) {
+                $this->post("/api/conversations/{$conversation->id}/messages", [
+                    'body' => 'Kirim '.$chatFile->getClientOriginalName(),
+                    'attachment' => $chatFile,
+                ], ['Accept' => 'application/json'])->assertCreated();
+            }
+
+            // 4. Admin status change -> solve with .pdf + .docx
+            Sanctum::actingAs($admin, ['*']);
+            $this->post("/api/tickets/{$ticketId}/status", [
+                'status' => 'on_proses',
+                'catatan' => 'Diproses',
+                'general_attachments' => [
+                    $this->realZipOfficeUpload('berita-acara.docx', $cleanupPaths),
+                ],
+            ], ['Accept' => 'application/json'])->assertOk();
+
+            $this->post("/api/tickets/{$ticketId}/status", [
+                'status' => 'solve',
+                'catatan' => 'Selesai',
+                'general_attachments' => [
+                    $this->realUploadedFile('hasil.pdf', "%PDF-1.4\n%%EOF", $cleanupPaths),
+                ],
+            ], ['Accept' => 'application/json'])->assertOk();
+
+            // 5. Handover equipment with .pptx & .pdf
+            $this->post("/api/tickets/{$ticketId}/serahkan-alat", [
+                'kondisi_serah' => 'baik',
+                'catatan_serah' => 'Bukti serah dokumen',
+                'lampiran' => [
+                    $this->realZipOfficeUpload('panduan.pptx', $cleanupPaths),
+                ],
+            ], ['Accept' => 'application/json'])->assertOk();
+
+            // 6. Revision request with .xlsx
+            Sanctum::actingAs($user, ['*']);
+            $this->post("/api/tickets/{$ticketId}/revision", [
+                'catatan' => 'Mohon perbaiki sheet 2',
+                'attachments' => [
+                    $this->realZipOfficeUpload('revisi-tabel.xlsx', $cleanupPaths),
+                ],
+            ], ['Accept' => 'application/json'])->assertOk();
+        } finally {
+            foreach ($cleanupPaths as $path) {
+                @unlink($path);
+            }
+        }
+    }
+
+    public function test_mobile_api_rejects_disguised_scripts_executables_and_unsupported_extensions(): void
+    {
+        Storage::fake('attachments');
+
+        $user = User::factory()->create();
+        $admin = Admin::factory()->create(['username' => 'operator_sec_docs']);
+        [$ticket, $conversation] = $this->createTicketWithConversation($user, $admin);
+
+        Sanctum::actingAs($user, ['*']);
+
+        $cleanupPaths = [];
+        try {
+            $disguisedPhpAsPdf = $this->realUploadedFile('evil.pdf', "<?php echo 'hack'; ?>", $cleanupPaths);
+            $disguisedHtmlAsCsv = $this->realUploadedFile('xss.csv', '<!DOCTYPE html><html><script>alert(1)</script></html>', $cleanupPaths);
+            $disguisedTextAsDocx = $this->realUploadedFile('fake.docx', "<?php phpinfo(); ?>", $cleanupPaths);
+            $plainTxt = $this->realUploadedFile('catatan.txt', 'Plain text attachment', $cleanupPaths);
+            $rawExecutable = $this->realUploadedFile('malware.exe', "MZ\x90\x00\x03\x00\x00\x00", $cleanupPaths);
+
+            foreach ([$disguisedPhpAsPdf, $disguisedHtmlAsCsv, $disguisedTextAsDocx, $plainTxt, $rawExecutable] as $badFile) {
+                $replyRes = $this->post("/api/tickets/{$ticket->id}/reply", [
+                    'catatan' => 'Coba upload berbahaya',
+                    'attachments' => [$badFile],
+                ], ['Accept' => 'application/json']);
+                $replyRes->assertStatus(422)
+                    ->assertJsonValidationErrors('attachments.0');
+
+                $chatRes = $this->post("/api/conversations/{$conversation->id}/messages", [
+                    'body' => 'Coba chat berbahaya',
+                    'attachment' => $badFile,
+                ], ['Accept' => 'application/json']);
+                $chatRes->assertStatus(422)
+                    ->assertJsonValidationErrors('attachment');
+            }
+        } finally {
+            foreach ($cleanupPaths as $path) {
+                @unlink($path);
+            }
         }
     }
 }

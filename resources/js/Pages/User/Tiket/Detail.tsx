@@ -486,7 +486,7 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                        {revData.general_attachments.length}/{MAX_TICKET_ATTACHMENTS} berkas dipilih
                      </span>
                    </div>
-                   <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, WEBP, PDF, DOC, DOCX, XLS, XLSX, CSV).</p>
+                   <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, WEBP, PDF, Word, Excel, PowerPoint, CSV, ZIP).</p>
                    {(() => {
                      const isLimitReached = revData.general_attachments.length >= MAX_TICKET_ATTACHMENTS;
                      const isDraggingRev = draggingDropzone === 'rev';
@@ -766,7 +766,7 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                            {replyData.general_attachments.length}/{MAX_TICKET_ATTACHMENTS} berkas dipilih
                          </span>
                        </div>
-                       <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, WEBP, PDF, DOC, DOCX, XLS, XLSX, CSV).</p>
+                       <p className="text-xs text-slate-500">Maks. {MAX_TICKET_ATTACHMENTS} file, 3MB/file (JPG, PNG, WEBP, PDF, Word, Excel, PowerPoint, CSV, ZIP).</p>
                        {(() => {
                          const isLimitReached = replyData.general_attachments.length >= MAX_TICKET_ATTACHMENTS;
                          const isDraggingReply = draggingDropzone === 'reply';

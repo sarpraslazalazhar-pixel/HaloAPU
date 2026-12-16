@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Admin;
 use App\Models\FormField;
+use App\Models\SlaConfig;
 use App\Models\Ticket;
 use App\Models\TicketEditHistory;
 use App\Models\TicketLog;
@@ -105,11 +106,16 @@ class TicketFormEditor
         }
 
         $oldPriority = $ticket->priority;
-        $newPriority = $priority ?: $oldPriority;
-        if ($newPriority !== null && ! in_array($newPriority, self::PRIORITIES, true)) {
-            throw ValidationException::withMessages([
-                'priority' => 'Prioritas tidak valid.',
-            ]);
+        if ($priority !== null && trim($priority) !== '') {
+            $normalizedIncoming = SlaConfig::tryNormalizePriority($priority);
+            if ($normalizedIncoming === null) {
+                throw ValidationException::withMessages([
+                    'priority' => 'Prioritas tidak valid.',
+                ]);
+            }
+            $newPriority = $normalizedIncoming;
+        } else {
+            $newPriority = $oldPriority;
         }
         if ($newPriority !== $oldPriority) {
             $changes['priority'] = [

@@ -3,7 +3,7 @@ import { Link } from '@inertiajs/react';
 import { ChevronRight, RefreshCw } from 'lucide-react';
 import type { DailyPrayerSchedule, IbadahBasePath, NextPrayerInfo, PrayerCity } from '@/types/ibadah';
 import { getSelectedCity } from '@/lib/ibadahStorage';
-import { computeNextPrayer, fetchScheduleForDate, formatDisplayCityName } from '@/lib/ibadahApi';
+import { computeNextPrayer, fetchScheduleForDate, formatDisplayCityName, resolveDzikirPeriodForSchedule } from '@/lib/ibadahApi';
 
 interface IbadahHubCardProps {
   basePath: IbadahBasePath;
@@ -144,6 +144,8 @@ export default function IbadahHubCard({ basePath }: IbadahHubCardProps) {
 
   const cityDisplay = formatDisplayCityName(city.lokasi);
 
+  const autoDzikirPeriod = resolveDzikirPeriodForSchedule(now, todaySchedule);
+
   return (
     <section
       aria-label="Pusat Ibadah Harian"
@@ -234,7 +236,13 @@ export default function IbadahHubCard({ basePath }: IbadahHubCardProps) {
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-slate-900 truncate">Dzikir Pagi &amp; Petang</p>
-            <p className="text-xs text-slate-700 truncate">Susunan Ust. Yazid Jawas</p>
+            <p className="text-xs text-slate-700 truncate">
+              {todaySchedule
+                ? autoDzikirPeriod === 'pagi'
+                  ? `Waktu Pagi (Subuh ${todaySchedule.subuh})`
+                  : `Waktu Petang (Ashar ${todaySchedule.ashar})`
+                : 'Susunan Ust. Yazid Jawas'}
+            </p>
           </div>
           <ChevronRight className="h-4 w-4 shrink-0 text-amber-700 opacity-70 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
         </Link>

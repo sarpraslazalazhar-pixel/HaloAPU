@@ -6,7 +6,7 @@ import Swal from 'sweetalert2';
 import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import { formatTicketId } from '@/lib/utils';
-import { hasDraggedFiles } from '@/lib/localAttachment';
+import { TICKET_ATTACHMENT_ACCEPT, TICKET_ATTACHMENT_EXTENSIONS, hasDraggedFiles } from '@/lib/localAttachment';
 
 export type EquipmentCondition = 'baik' | 'tidak_lengkap' | 'rusak';
 
@@ -74,7 +74,7 @@ const MAX_LOAN_FILES = 3;
 
 const MAX_LOAN_FILE_BYTES = 3 * 1024 * 1024;
 
-const ALLOWED_LOAN_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'pdf', 'doc', 'docx']);
+const ALLOWED_LOAN_EXTENSIONS = TICKET_ATTACHMENT_EXTENSIONS;
 
 function formatBytesLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -274,13 +274,13 @@ function LoanAttachmentUploader({
             ? 'Batas maksimal 3 file tercapai'
             : isDragging
               ? 'Lepas foto atau dokumen di sini'
-              : 'Klik atau seret & lepas foto/dokumen di sini (.jpg, .png, .webp, .pdf, .doc, .docx, .xls, .xlsx, .csv)'}
+              : 'Klik atau seret & lepas foto/dokumen di sini (.jpg, .png, .pdf, .doc, .docx, .xls, .xlsx, .ppt, .pptx, .csv, .zip)'}
         </span>
         <input
           id={inputId}
           type="file"
           multiple
-          accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.csv"
+          accept={TICKET_ATTACHMENT_ACCEPT}
           disabled={isLimitReached}
           onChange={handleFilePick}
           className="hidden"

@@ -162,7 +162,7 @@ class SparcIntegrationService
         $attachments = $ticket->attachments->map(fn ($att): array => [
             'id' => (string) $att->id,
             'fileName' => (string) $att->original_name,
-            'url' => Storage::disk('public')->url($att->file_path),
+            'url' => route('sparc.attachments.stream', ['attachment' => $att->id]),
             'fileSize' => $this->formatFileSize((int) $att->file_size),
         ])->values()->all();
 

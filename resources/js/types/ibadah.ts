@@ -31,6 +31,10 @@ export interface NextPrayerInfo {
 export interface DzikirItem {
   id: number;
   title: string;
+  titlePetang?: string;
+  shortTitle: string;
+  shortTitlePetang?: string;
+  category: string;
   periodScope: 'both' | 'pagi' | 'petang';
   targetCount: number;
   arabicPagi: string;
@@ -42,6 +46,7 @@ export interface DzikirItem {
   reference: string;
   virtue: string;
   countNote?: string;
+  countNotePetang?: string;
 }
 
 export interface SurahSummary {
@@ -86,6 +91,13 @@ export interface QuranBookmark {
   teksArab: string;
   teksIndonesia: string;
   createdAt: string;
+}
+
+export interface QuranDisplaySettings {
+  arabicSize: number;
+  showLatin: boolean;
+  showTranslation: boolean;
+  showTajwid: boolean;
 }
 
 export interface DzikirCountEntry {

@@ -430,11 +430,11 @@ class SparcIntegrationController extends Controller
             return response()->json(['message' => 'Akses ditolak.'], 403);
         }
 
-        if (! Storage::disk('public')->exists($attachment->file_path)) {
+        if (! Storage::disk('attachments')->exists($attachment->file_path)) {
             return response()->json(['message' => 'File fisik tidak ditemukan pada storage.'], 404);
         }
 
-        return Storage::disk('public')->response(
+        return Storage::disk('attachments')->response(
             $attachment->file_path,
             $attachment->original_name,
             [

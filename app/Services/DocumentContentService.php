@@ -49,10 +49,7 @@ class DocumentContentService
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     ];
 
-    /**
-     * Resolve a relative path inside the `public` storage disk with traversal protection.
-     */
-    public static function resolvePublicPath(string $relativePath): string
+    public static function resolveAttachmentPath(string $relativePath): string
     {
         if ($relativePath === '' || str_contains($relativePath, "\0")) {
             throw new InvalidArgumentException('Path lampiran tidak valid.');
@@ -63,11 +60,11 @@ class DocumentContentService
             throw new InvalidArgumentException('Path lampiran tidak valid.');
         }
 
-        if (! Storage::disk('public')->exists($normalized)) {
+        if (! Storage::disk('attachments')->exists($normalized)) {
             throw new RuntimeException('File lampiran tidak ditemukan.');
         }
 
-        return Storage::disk('public')->path($normalized);
+        return Storage::disk('attachments')->path($normalized);
     }
 
     public static function extensionFor(string $filename, ?string $mimeType = null): string
@@ -460,7 +457,7 @@ class DocumentContentService
         }
 
         try {
-            $fullPath = self::resolvePublicPath($relativePath);
+            $fullPath = self::resolveAttachmentPath($relativePath);
         } catch (InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         } catch (RuntimeException $e) {
@@ -494,27 +491,30 @@ class DocumentContentService
             abort(404, 'File tidak ditemukan.');
         }
 
-        if (! Storage::disk('public')->exists($normalized)) {
+        $disk = Storage::disk('attachments');
+        if (! $disk->exists($normalized)) {
             abort(404, 'File tidak ditemukan.');
         }
 
-        $detectedMime = strtolower(trim((string) (Storage::disk('public')->mimeType($normalized) ?: 'application/octet-stream')));
+        $detectedMime = strtolower(trim((string) ($disk->mimeType($normalized) ?: 'application/octet-stream')));
         $safeName = trim(str_replace(["\r", "\n", '"', '\\', '/'], '_', $downloadName));
         if ($safeName === '') {
             $safeName = basename($normalized) ?: 'lampiran';
         }
 
         if (in_array($detectedMime, self::SAFE_INLINE_MIMES, true)) {
-            return response()->file(Storage::disk('public')->path($normalized), [
+            return response()->file($disk->path($normalized), [
                 'Content-Type' => $detectedMime,
                 'Content-Disposition' => 'inline; filename="'.$safeName.'"',
                 'X-Content-Type-Options' => 'nosniff',
-            ]);
+                'Cache-Control' => 'private, no-store',
+            ])->setPrivate();
         }
 
-        return Storage::disk('public')->download($normalized, $safeName, [
+        return $disk->download($normalized, $safeName, [
             'Content-Type' => $detectedMime,
             'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 

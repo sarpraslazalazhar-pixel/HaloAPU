@@ -26,6 +26,7 @@ class SlaCalculatorTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        SlaConfig::clearThresholdCache();
 
         $this->user = User::factory()->create();
 
@@ -313,5 +314,86 @@ class SlaCalculatorTest extends TestCase
             ]);
 
         $response->assertSessionHasErrors(['threshold_minutes']);
+    }
+
+    public function test_threshold_normalizes_legacy_and_english_priorities_and_clears_cache_on_save(): void
+    {
+        SlaConfig::clearThresholdCache();
+        $this->seed(\Database\Seeders\SlaConfigSeeder::class);
+
+        $this->assertSame(60, SlaConfig::getThreshold($this->subUnit->id, 'normal', 'respon'));
+        $this->assertSame(480, SlaConfig::getThreshold($this->subUnit->id, 'normal', 'penyelesaian'));
+        $this->assertSame(480, SlaConfig::getThreshold($this->subUnit->id, 'medium', 'penyelesaian'));
+        $this->assertSame(480, SlaConfig::getThreshold($this->subUnit->id, 'sedang', 'penyelesaian'));
+        $this->assertSame(480, SlaConfig::getThreshold($this->subUnit->id, '', 'penyelesaian'));
+        $this->assertSame(480, SlaConfig::getThreshold($this->subUnit->id, null, 'penyelesaian'));
+
+        $this->assertSame(120, SlaConfig::getThreshold($this->subUnit->id, 'low', 'respon'));
+        $this->assertSame(1440, SlaConfig::getThreshold($this->subUnit->id, 'low', 'penyelesaian'));
+        $this->assertSame(30, SlaConfig::getThreshold($this->subUnit->id, 'high', 'respon'));
+        $this->assertSame(240, SlaConfig::getThreshold($this->subUnit->id, 'high', 'penyelesaian'));
+        $this->assertSame(15, SlaConfig::getThreshold($this->subUnit->id, 'urgent', 'respon'));
+        $this->assertSame(120, SlaConfig::getThreshold($this->subUnit->id, 'urgent', 'penyelesaian'));
+
+        // Creating a sub-unit override must automatically invalidate the static threshold cache
+        $override = SlaConfig::create([
+            'sub_unit_id' => $this->subUnit->id,
+            'priority' => 'Sedang',
+            'jenis' => 'penyelesaian',
+            'threshold_minutes' => 720,
+        ]);
+
+        $this->assertSame(720, SlaConfig::getThreshold($this->subUnit->id, 'normal', 'penyelesaian'));
+
+        $override->update(['threshold_minutes' => 600]);
+        $this->assertSame(600, SlaConfig::getThreshold($this->subUnit->id, 'Sedang', 'penyelesaian'));
+
+        $override->delete();
+        $this->assertSame(480, SlaConfig::getThreshold($this->subUnit->id, 'normal', 'penyelesaian'));
+    }
+
+    public function test_threshold_fallback_without_database_rows_uses_kind_specific_defaults(): void
+    {
+        SlaConfig::clearThresholdCache();
+
+        $this->assertSame(120, SlaConfig::getThreshold(null, 'Rendah', 'respon'));
+        $this->assertSame(60, SlaConfig::getThreshold(null, 'Sedang', 'respon'));
+        $this->assertSame(30, SlaConfig::getThreshold(null, 'Tinggi', 'respon'));
+        $this->assertSame(15, SlaConfig::getThreshold(null, 'Urgen', 'respon'));
+
+        $this->assertSame(1440, SlaConfig::getThreshold(null, 'Rendah', 'penyelesaian'));
+        $this->assertSame(480, SlaConfig::getThreshold(null, 'Sedang', 'penyelesaian'));
+        $this->assertSame(480, SlaConfig::getThreshold(null, 'normal', 'penyelesaian'));
+        $this->assertSame(240, SlaConfig::getThreshold(null, 'Tinggi', 'penyelesaian'));
+        $this->assertSame(120, SlaConfig::getThreshold(null, 'Urgen', 'penyelesaian'));
+    }
+
+    public function test_create_tracking_with_legacy_normal_priority_uses_sedang_resolution_threshold(): void
+    {
+        SlaConfig::clearThresholdCache();
+        $this->seed(\Database\Seeders\SlaConfigSeeder::class);
+
+        Carbon::setTestNow(Carbon::parse('2026-07-13 09:00:00'));
+
+        try {
+            $ticket = Ticket::create([
+                'user_id' => $this->user->id,
+                'unit_id' => $this->unit->id,
+                'sub_unit_id' => $this->subUnit->id,
+                'form_data' => [],
+                'status' => 'open',
+                'priority' => 'normal',
+                'source' => 'mobile',
+            ]);
+
+            $sla = (new SlaCalculator)->createTracking($ticket, null);
+
+            // Respon Sedang = 60 menit (09:00 -> 10:00)
+            $this->assertSame('2026-07-13 10:00:00', $sla->sla_response_deadline->format('Y-m-d H:i:s'));
+            // Penyelesaian Sedang = 480 menit (Senin 09:00-16:00 = 420m, Selasa 08:00-09:00 = 60m)
+            $this->assertSame('2026-07-14 09:00:00', $sla->sla_resolution_deadline->format('Y-m-d H:i:s'));
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

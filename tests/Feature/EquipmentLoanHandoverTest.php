@@ -552,7 +552,7 @@ class EquipmentLoanHandoverTest extends TestCase
 
     public function test_handover_and_return_conditions_with_attachments_appear_in_web_admin_and_user_detail(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
 
         $ticket = $this->createLoanTicket(status: 'solve');
         $handoverPhoto = UploadedFile::fake()->image('serah.jpg', 100, 100);
@@ -573,7 +573,7 @@ class EquipmentLoanHandoverTest extends TestCase
         $serahLog = TicketLog::where('ticket_id', $ticket->id)->where('aksi', 'alat_diserahkan')->firstOrFail();
         $serahAttachment = TicketAttachment::where('ticket_log_id', $serahLog->id)->first();
         $this->assertNotNull($serahAttachment);
-        Storage::disk('public')->assertExists($serahAttachment->file_path);
+        Storage::disk('attachments')->assertExists($serahAttachment->file_path);
 
         // Return with PATCH + attachment
         $this->actingAs($this->gaOperator, 'admin')
@@ -588,7 +588,7 @@ class EquipmentLoanHandoverTest extends TestCase
         $kembaliLog = TicketLog::where('ticket_id', $ticket->id)->where('aksi', 'alat_dikembalikan')->firstOrFail();
         $kembaliAttachment = TicketAttachment::where('ticket_log_id', $kembaliLog->id)->first();
         $this->assertNotNull($kembaliAttachment);
-        Storage::disk('public')->assertExists($kembaliAttachment->file_path);
+        Storage::disk('attachments')->assertExists($kembaliAttachment->file_path);
 
         // Verify Admin Detail props
         $this->actingAs($this->gaOperator, 'admin')
@@ -631,7 +631,7 @@ class EquipmentLoanHandoverTest extends TestCase
 
     public function test_mobile_api_handover_and_return_with_condition_user_recipient_and_attachments(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
 
         $ticket = $this->createLoanTicket(status: 'solve');
         $handoverFile = UploadedFile::fake()->image('mobile-serah.jpg', 100, 100);
@@ -1051,7 +1051,7 @@ class EquipmentLoanHandoverTest extends TestCase
 
     public function test_user_can_report_equipment_return_via_web_sending_notification_without_whatsapp_and_prioritizing_monitor_and_tab(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
         Notification::fake();
 
         $now = Carbon::create(2026, 11, 25, 11, 0, 0);
@@ -1130,7 +1130,7 @@ class EquipmentLoanHandoverTest extends TestCase
         $this->assertNull($reportLog->admin_id);
         $reportAttachment = TicketAttachment::where('ticket_log_id', $reportLog->id)->first();
         $this->assertNotNull($reportAttachment);
-        Storage::disk('public')->assertExists($reportAttachment->file_path);
+        Storage::disk('attachments')->assertExists($reportAttachment->file_path);
 
         // Notification sent to gaOperator (not otherOperator) and NEVER via WhatsAppChannel
         Notification::assertSentTo(
@@ -1230,7 +1230,7 @@ class EquipmentLoanHandoverTest extends TestCase
 
     public function test_non_handler_admin_requester_and_mobile_api_can_report_equipment_return(): void
     {
-        Storage::fake('public');
+        Storage::fake('attachments');
         Notification::fake();
 
         $now = Carbon::create(2026, 11, 25, 13, 0, 0);

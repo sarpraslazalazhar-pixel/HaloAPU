@@ -9,17 +9,28 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Palette,
   RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react';
-import type { AyahItem, IbadahBasePath, QuranBookmark, QuranLastRead, SurahDetail } from '@/types/ibadah';
+import type {
+  AyahItem,
+  IbadahBasePath,
+  QuranBookmark,
+  QuranDisplaySettings,
+  QuranLastRead,
+  SurahDetail,
+} from '@/types/ibadah';
 import {
   getQuranBookmarks,
+  getQuranDisplaySettings,
   getQuranLastRead,
+  setQuranDisplaySettings,
   setQuranLastRead,
   toggleQuranBookmark,
 } from '@/lib/ibadahStorage';
 import { fetchSurahDetail, shouldShowHeaderBasmalah } from '@/lib/ibadahApi';
+import { TajwidLegendPanel, TajwidText } from '@/Components/Ibadah/TajwidText';
 import { Button } from '@/Components/ui/button';
 
 interface QuranSurahViewProps {
@@ -50,14 +61,34 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [arabicSize, setArabicSize] = useState<number>(28);
-  const [showLatin, setShowLatin] = useState<boolean>(true);
-  const [showTranslation, setShowTranslation] = useState<boolean>(true);
+  const [displaySettings, setDisplaySettings] = useState<QuranDisplaySettings>(() =>
+    getQuranDisplaySettings()
+  );
+
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+
+  const [legendOpen, setLegendOpen] = useState<boolean>(false);
 
   const [lastRead, setLastRead] = useState<QuranLastRead | null>(() => getQuranLastRead());
   const [bookmarks, setBookmarks] = useState<QuranBookmark[]>(() => getQuranBookmarks());
   const [highlightedAyah, setHighlightedAyah] = useState<number | null>(() => parseHashAyahNumber());
+
+  const { arabicSize, showLatin, showTranslation, showTajwid } = displaySettings;
+
+  const updateDisplaySettings = (patch: Partial<QuranDisplaySettings>) => {
+    setDisplaySettings((prev) => {
+      const next: QuranDisplaySettings = {
+        arabicSize: patch.arabicSize ?? prev.arabicSize,
+        showLatin: patch.showLatin ?? prev.showLatin,
+        showTranslation: patch.showTranslation ?? prev.showTranslation,
+        showTajwid: patch.showTajwid ?? prev.showTajwid,
+      };
+
+      setQuranDisplaySettings(next);
+
+      return next;
+    });
+  };
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -140,7 +171,9 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
     });
 
     setBookmarks(updated);
-    const key = `${detail.summary.nomor}_${ayah.nomorAyat}`;
+
+    const key = `${detail.summary.nomor}:${ayah.nomorAyat}`;
+
     const isNowSaved = updated.some((b) => b.key === key);
 
     toast.success(
@@ -187,19 +220,35 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
           <span>Daftar Surah</span>
         </Link>
 
-        <button
-          type="button"
-          onClick={() => setSettingsOpen((prev) => !prev)}
-          aria-expanded={settingsOpen}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C] ${
-            settingsOpen
-              ? 'border-[#00768C] bg-[#EAF8FB] text-[#00768C]'
-              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-          <span>Aa Tampilan</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLegendOpen((prev) => !prev)}
+            aria-expanded={legendOpen}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C] ${
+              legendOpen
+                ? 'border-[#00768C] bg-[#EAF8FB] text-[#00768C]'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Palette className="h-4 w-4" />
+            <span>Panduan Tajwid</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((prev) => !prev)}
+            aria-expanded={settingsOpen}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C] ${
+              settingsOpen
+                ? 'border-[#00768C] bg-[#EAF8FB] text-[#00768C]'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            <span>Aa Tampilan</span>
+          </button>
+        </div>
       </div>
 
       {/* Reading Settings */}
@@ -208,14 +257,14 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-slate-900">Ukuran Huruf Arab</p>
-              <p className="text-xs text-slate-600">Sesuaikan kenyamanan baca ({arabicSize}px)</p>
+              <p className="text-xs text-slate-600">Font LPMQ Isep Misbah ({arabicSize}px)</p>
             </div>
             <div className="flex items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setArabicSize((s) => Math.max(22, s - 2))}
+                onClick={() => updateDisplaySettings({ arabicSize: Math.max(22, arabicSize - 2) })}
                 disabled={arabicSize <= 22}
               >
                 A-
@@ -227,7 +276,7 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setArabicSize((s) => Math.min(36, s + 2))}
+                onClick={() => updateDisplaySettings({ arabicSize: Math.min(36, arabicSize + 2) })}
                 disabled={arabicSize >= 36}
               >
                 A+
@@ -238,7 +287,16 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
           <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
             <button
               type="button"
-              onClick={() => setShowLatin((v) => !v)}
+              onClick={() => updateDisplaySettings({ showTajwid: !showTajwid })}
+              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                showTajwid ? 'border-[#00768C] bg-[#EAF8FB] text-[#00768C]' : 'border-slate-200 bg-slate-50 text-slate-600'
+              }`}
+            >
+              {showTajwid ? '✓ Warna Tajwid' : 'Warna Tajwid'}
+            </button>
+            <button
+              type="button"
+              onClick={() => updateDisplaySettings({ showLatin: !showLatin })}
               className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 showLatin ? 'border-[#00768C] bg-[#EAF8FB] text-[#00768C]' : 'border-slate-200 bg-slate-50 text-slate-600'
               }`}
@@ -247,7 +305,7 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
             </button>
             <button
               type="button"
-              onClick={() => setShowTranslation((v) => !v)}
+              onClick={() => updateDisplaySettings({ showTranslation: !showTranslation })}
               className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 showTranslation ? 'border-[#00768C] bg-[#EAF8FB] text-[#00768C]' : 'border-slate-200 bg-slate-50 text-slate-600'
               }`}
@@ -257,6 +315,8 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
           </div>
         </div>
       )}
+
+      {legendOpen && <TajwidLegendPanel />}
 
       {/* Body States */}
       {loading ? (
@@ -302,14 +362,14 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
                 {detail.summary.namaLatin}
               </h1>
-              <p dir="rtl" lang="ar" className="font-serif text-3xl sm:text-4xl text-cyan-50 pt-1">
+              <p dir="rtl" lang="ar" className="font-quran text-3xl sm:text-4xl text-cyan-50 pt-1">
                 {detail.summary.nama}
               </p>
               <p className="text-sm text-cyan-100">{detail.summary.arti}</p>
 
               {shouldShowHeaderBasmalah(detail.summary.nomor) && (
                 <div className="mt-5 border-t border-white/20 pt-5">
-                  <p dir="rtl" lang="ar" className="font-serif text-2xl sm:text-3xl text-white">
+                  <p dir="rtl" lang="ar" className="font-quran text-2xl sm:text-3xl text-white leading-[2.2]">
                     {HEADER_BASMALAH}
                   </p>
                 </div>
@@ -325,7 +385,8 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
           ) : (
             <div className="space-y-4">
               {detail.ayat.map((ayah) => {
-                const bookmarkKey = `${detail.summary.nomor}_${ayah.nomorAyat}`;
+                const bookmarkKey = `${detail.summary.nomor}:${ayah.nomorAyat}`;
+
                 const isBookmarked = bookmarkedKeys.has(bookmarkKey);
 
                 const isLastRead =
@@ -399,10 +460,10 @@ export default function QuranSurahView({ basePath, nomor }: QuranSurahViewProps)
                     <p
                       dir="rtl"
                       lang="ar"
-                      className="mt-5 font-serif text-right text-slate-900 leading-[2.2]"
+                      className="mt-5 font-quran text-right text-slate-900 leading-[2.35]"
                       style={{ fontSize: `${arabicSize}px` }}
                     >
-                      {ayah.teksArab}
+                      <TajwidText text={ayah.teksArab} enabled={showTajwid} />
                     </p>
 
                     {showLatin && ayah.teksLatin && (

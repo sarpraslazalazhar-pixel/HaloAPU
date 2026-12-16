@@ -6,7 +6,7 @@ import {
  TooltipProvider,
  TooltipTrigger,
 } from '@/Components/ui/tooltip';
-import { formatDateId } from '@/lib/utils';
+import { formatDateId, normalizePriorityLabel } from '@/lib/utils';
 
 interface SlaBadgeProps {
  priority?: string;
@@ -84,7 +84,7 @@ export default function SlaBadge({
  <TooltipContent className="text-sm space-y-1">
  <p><strong>Status SLA:</strong> {status.label}</p>
  <p><strong>Sisa Waktu:</strong> {formatSisaWaktu()}</p>
- {priority && <p><strong>Prioritas:</strong> {priority}</p>}
+ {priority && <p><strong>Prioritas:</strong> {normalizePriorityLabel(priority)}</p>}
  {resolutionStartsAt && <p><strong>Mulai:</strong> {formatDateId(resolutionStartsAt)}</p>}
  {(resolutionBaseDeadline || pauseMinutes > 0) && (
  <p><strong>{tStatus === 'pending' ? 'Menunggu giliran' : 'Total Dijeda'}:</strong> {pauseMinutes} menit</p>

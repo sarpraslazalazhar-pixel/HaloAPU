@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOD-06`  
 > **Cakupan Peran:** User (Pengaju), Operator, Koordinator, Admin, Super Admin  
-> **Terakhir Diperbarui:** 2026-12-13  
+> **Terakhir Diperbarui:** 2026-12-16  
 > **Status:** Aktif
 
 ---
@@ -28,7 +28,7 @@ Modul ini menyatukan komunikasi pesan (*live chat*) antara Pengaju dan Tim Layan
 - **Lampiran Chat & Pratinjau Aman**:
   - Ukuran unggahan maks **3 MB** per lampiran chat dengan format `jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,ppt,pptx,csv,rtf,odt,ods,odp,zip` melalui `UploadValidation::attachmentRules()`.
   - Tersedia endpoint terpisah untuk mengunduh (`downloadAttachment`), menampilkan inline (`viewAttachment`), dan pratinjau metadata/konten PDF/gambar (`previewAttachment`).
-  - Lampiran disimpan privat dan setiap unduhan atau pratinjau memeriksa akses ke percakapan.
+  - Lampiran baru disimpan privat pada disk `attachments` dan setiap unduhan, tampilan inline, maupun pratinjau memeriksa akses ke percakapan. Untuk lampiran chat lama yang masih berada di disk `public` (`chat_attachments/`, `chat-attachments/`, `ticket-attachments/`) sebelum menjalankan `php artisan attachments:privatize`, `DocumentContentService` menyediakan *read-only fallback* terotorisasi setelah verifikasi izin percakapan tanpa membuka akses URL publik `/storage/`.
 - **Status Baca, Indikator Mengetik & Presence**:
   - Pencatatan status terbaca per aktor pada `message_reads` (`markAsRead`), status mengetik via event `UserTypingStatus`, serta channel presence `chat.presence` untuk mengetahui operator/pengguna yang sedang daring.
 - **Ruang Bot Pengingat (`ChatReminderService`)**:
@@ -140,6 +140,7 @@ Modul ini menyatukan komunikasi pesan (*live chat*) antara Pengaju dan Tim Layan
   - `tests/Feature/BrowserNotificationTest.php`
   - `tests/Feature/MobileBackgroundNotificationTest.php`
   - `tests/Unit/UnreadChatCountTest.php`
+  - `tests/Feature/LegacyAttachmentFallbackTest.php`
 
 ---
 
@@ -154,6 +155,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-16 | `Fix` | Terapkan *read-only fallback* terotorisasi lewat `DocumentContentService::downloadAttachment()` pada endpoint unduhan lampiran chat Web User, Web Admin, dan Mobile API (`GET /api/chat/attachments/{attachment}`, `/api/attachments/serve`) agar berkas chat legacy di disk `public` tetap terbaca sebelum `attachments:privatize` dijalankan. | `ChatController.php`, `Admin/ChatController.php`, `Api/ChatController.php`, `DocumentContentService.php`, `LegacyAttachmentFallbackTest.php` |
 | 2026-12-16 | `Feat` | Samakan aturan upload lampiran chat dengan `UploadValidation::attachmentRules()` (`ppt`, `pptx`, `rtf`, `odt`, `ods`, `odp`, `zip`, dll.) untuk Web & Mobile API serta pastikan `mimeType` lampiran chat tersaji akurat di detail tiket API. | `Api/ChatController.php`, `ChatController.php`, `UploadValidation.php` |
 | 2026-12-15 | `Security` | Pratinjau dan unduhan lampiran chat hanya melalui rute yang memeriksa akses percakapan. | `ChatController`, `ChatWindow.tsx` |
 | 2026-12-13 | `Docs` | Dokumentasi awal modul Chat Terintegrasi & Sistem Notifikasi Multi-Kanal berdasarkan codebase aktual. | `docs/modules/06-chat-dan-notifikasi.md` |

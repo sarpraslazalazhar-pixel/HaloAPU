@@ -13,6 +13,9 @@ Untuk rilis fitur besar atau perubahan lintas modul:
 
 ---
 
+## [2026-12-16] Perbaikan Fallback Pembacaan Lampiran Tiket & Chat Legacy
+- [Tiketing (`MOD-02`)](modules/02-tiketing-dan-siklus-hidup.md), [Chat & Notifikasi (`MOD-06`)](modules/06-chat-dan-notifikasi.md), dan [Panduan Deploy cPanel](deploy-cpanel.md): menambahkan *read-only fallback* terotorisasi di `DocumentContentService` (`findAttachmentDiskAndPath()`, `downloadAttachment()`, serta pembaruan `resolveAttachmentPath()` dan `streamInlineOrDownload()`) yang memprioritaskan disk privat `attachments` lalu fallback ke disk `public` khusus prefix lampiran legacy (`ticket-attachments/`, `chat_attachments/`, `chat-attachments/`), dan menerapkannya pada endpoint unduhan/view/pratinjau tiket, chat Web/Mobile API, HaloAPU AI, dan SPARC agar lampiran lama tetap terbaca sebelum maupun sesudah `php artisan attachments:privatize` sambil mempertahankan blokir URL publik `/storage/`.
+
 ## [2026-12-16] Perbaikan Normalisasi Prioritas & Fallback Threshold SLA
 - [SLA & Scheduler (`MOD-04`)](modules/04-sla-dan-otomatisasi-scheduler.md) dan [Tiketing (`MOD-02`)](modules/02-tiketing-dan-siklus-hidup.md): menormalisasi alias prioritas Inggris/legacy (`low`/`normal`/`medium`/`high`/`urgent` maupun variasi kapitalisasi) menjadi `Rendah`/`Sedang`/`Tinggi`/`Urgen` di `SlaConfig::getThreshold()`, Mobile API (`POST /api/tickets`, `PATCH /api/tickets/{id}/priority`), `TicketFormEditor`, serta UI React (`SlaBadge`, `Detail.tsx`, `EditTicketFormDialog.tsx`, `Admin/Laporan/Tiket.tsx`), mengganti fallback akhir `SlaConfig::getThreshold()` agar sesuai `jenis` (`480` menit untuk penyelesaian `Sedang` alih-alih `60` menit), menginvalidasi cache `SlaConfig` otomatis saat model disimpan/dihapus, serta menyediakan command idempoten `php artisan sla:repair-legacy-priority` (`--dry-run`, `--ticket=*`) untuk memperbaiki deadline dan flag breach palsu pada tiket historis (termasuk tiket selesai).
 

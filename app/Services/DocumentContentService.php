@@ -5,6 +5,7 @@ namespace App\Services;
 use DOMDocument;
 use DOMElement;
 use DOMNode;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
@@ -49,22 +50,69 @@ class DocumentContentService
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     ];
 
-    public static function resolveAttachmentPath(string $relativePath): string
+    private const LEGACY_PUBLIC_ATTACHMENT_PREFIX = '~^(?:ticket-attachments|chat[_-]attachments)/~i';
+
+    private static function normalizeAttachmentPath(string $relativePath): string
     {
         if ($relativePath === '' || str_contains($relativePath, "\0")) {
             throw new InvalidArgumentException('Path lampiran tidak valid.');
         }
 
         $normalized = ltrim(str_replace('\\', '/', $relativePath), '/');
-        if ($normalized === '' || str_contains($normalized, '..')) {
+        if ($normalized === '' || preg_match('~[\x00-\x1f\x7f]|(?:^|/)\.\.?(?:/|$)~', $normalized)) {
             throw new InvalidArgumentException('Path lampiran tidak valid.');
         }
 
-        if (! Storage::disk('attachments')->exists($normalized)) {
+        return $normalized;
+    }
+
+    public static function sanitizeDownloadFilename(string $downloadName, string $fallbackPath): string
+    {
+        $safeName = trim(str_replace(["\r", "\n", '"', '\\', '/'], '_', $downloadName));
+
+        return $safeName !== '' ? $safeName : (basename($fallbackPath) ?: 'lampiran');
+    }
+
+    /**
+     * Resolve an attachment across the private `attachments` disk first, then read-only fallback
+     * to the legacy `public` disk for unmigrated ticket/chat attachment prefixes.
+     *
+     * @return array{disk: FilesystemAdapter, path: string}|null
+     */
+    public static function findAttachmentDiskAndPath(string $relativePath): ?array
+    {
+        try {
+            $normalized = self::normalizeAttachmentPath($relativePath);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+
+        /** @var FilesystemAdapter $privateDisk */
+        $privateDisk = Storage::disk('attachments');
+        if ($privateDisk->exists($normalized)) {
+            return ['disk' => $privateDisk, 'path' => $normalized];
+        }
+
+        if (preg_match(self::LEGACY_PUBLIC_ATTACHMENT_PREFIX, $normalized) === 1) {
+            /** @var FilesystemAdapter $publicDisk */
+            $publicDisk = Storage::disk('public');
+            if ($publicDisk->exists($normalized)) {
+                return ['disk' => $publicDisk, 'path' => $normalized];
+            }
+        }
+
+        return null;
+    }
+
+    public static function resolveAttachmentPath(string $relativePath): string
+    {
+        $normalized = self::normalizeAttachmentPath($relativePath);
+        $resolved = self::findAttachmentDiskAndPath($normalized);
+        if ($resolved === null) {
             throw new RuntimeException('File lampiran tidak ditemukan.');
         }
 
-        return Storage::disk('attachments')->path($normalized);
+        return $resolved['disk']->path($resolved['path']);
     }
 
     public static function extensionFor(string $filename, ?string $mimeType = null): string
@@ -486,21 +534,15 @@ class DocumentContentService
         string $downloadName,
         ?string $storedMime = null,
     ): BinaryFileResponse|StreamedResponse {
-        $normalized = ltrim(str_replace('\\', '/', $relativePath), '/');
-        if ($normalized === '' || str_contains($normalized, "\0") || str_contains($normalized, '..')) {
+        $resolved = self::findAttachmentDiskAndPath($relativePath);
+        if ($resolved === null) {
             abort(404, 'File tidak ditemukan.');
         }
 
-        $disk = Storage::disk('attachments');
-        if (! $disk->exists($normalized)) {
-            abort(404, 'File tidak ditemukan.');
-        }
-
+        $disk = $resolved['disk'];
+        $normalized = $resolved['path'];
         $detectedMime = strtolower(trim((string) ($disk->mimeType($normalized) ?: 'application/octet-stream')));
-        $safeName = trim(str_replace(["\r", "\n", '"', '\\', '/'], '_', $downloadName));
-        if ($safeName === '') {
-            $safeName = basename($normalized) ?: 'lampiran';
-        }
+        $safeName = self::sanitizeDownloadFilename($downloadName, $normalized);
 
         if (in_array($detectedMime, self::SAFE_INLINE_MIMES, true)) {
             return response()->file($disk->path($normalized), [
@@ -515,6 +557,24 @@ class DocumentContentService
             'Content-Type' => $detectedMime,
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    /**
+     * Stream a private attachment download with fallback to legacy public attachment storage.
+     */
+    public static function downloadAttachment(string $relativePath, string $downloadName): StreamedResponse
+    {
+        $resolved = self::findAttachmentDiskAndPath($relativePath);
+        if ($resolved === null) {
+            abort(404, 'File tidak ditemukan.');
+        }
+
+        $safeName = self::sanitizeDownloadFilename($downloadName, $resolved['path']);
+
+        return $resolved['disk']->download($resolved['path'], $safeName, [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 

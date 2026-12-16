@@ -8,6 +8,7 @@ use App\Models\Ticket;
 use App\Models\TicketAttachment;
 use App\Models\TicketLog;
 use App\Notifications\SparcPublishLinkReminderNotification;
+use App\Services\DocumentContentService;
 use App\Services\SparcIntegrationService;
 use App\Services\TicketChatBridgeService;
 use App\Services\TicketStatusService;
@@ -17,7 +18,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SparcIntegrationController extends Controller
@@ -430,16 +430,24 @@ class SparcIntegrationController extends Controller
             return response()->json(['message' => 'Akses ditolak.'], 403);
         }
 
-        if (! Storage::disk('attachments')->exists($attachment->file_path)) {
+        $resolved = DocumentContentService::findAttachmentDiskAndPath((string) $attachment->file_path);
+        if ($resolved === null) {
             return response()->json(['message' => 'File fisik tidak ditemukan pada storage.'], 404);
         }
 
-        return Storage::disk('attachments')->response(
-            $attachment->file_path,
-            $attachment->original_name,
+        $safeName = DocumentContentService::sanitizeDownloadFilename(
+            (string) $attachment->original_name,
+            $resolved['path'],
+        );
+
+        return $resolved['disk']->response(
+            $resolved['path'],
+            $safeName,
             [
-                'Content-Disposition' => 'inline; filename="'.addslashes($attachment->original_name).'"',
+                'Content-Disposition' => 'inline; filename="'.$safeName.'"',
                 'Content-Type' => $attachment->mime_type ?: 'application/octet-stream',
+                'Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
             ]
         );
     }

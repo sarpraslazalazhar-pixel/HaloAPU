@@ -68,7 +68,7 @@ Modul ini merupakan inti operasional HaloAPU yang menangani pengajuan permintaan
   - Dokumen Word `.docx` dirender di browser menggunakan `mammoth`.
   - Spreadsheet (`.xlsx`, `.xls`, `.csv`) diurai aman di server oleh `DocumentContentService::previewSpreadsheetResponse()` (batas anti-ZIP-bomb: maks 300 entri, 24 MB dekompresi, 10 sheet, 300 baris/sheet, 30 kolom/sheet) dan dikirim sebagai JSON preview.
   - Berkas lainnya dipaksa unduh (`Content-Disposition: attachment`).
-- Lampiran tiket berada di penyimpanan privat. API memeriksa akses ke tiket sebelum membuka file; URL publik `/storage/` tidak lagi melayani lampiran tiket.
+- Lampiran tiket baru disimpan pada disk privat (`storage/app/private/attachments`) dan setiap rute web, API mobile, pratinjau dokumen, maupun HaloAPU AI memeriksa izin akses tiket terlebih dahulu sebelum menyajikan berkas. Untuk lampiran lama yang masih berada di disk `public` (`ticket-attachments/`, `chat_attachments/`, `chat-attachments/`) sebelum menjalankan `php artisan attachments:privatize`, `DocumentContentService` (`findAttachmentDiskAndPath()`, `resolveAttachmentPath()`, `streamInlineOrDownload()`, `downloadAttachment()`) otomatis melakukan *read-only fallback* terotorisasi ke disk `public` (disk `attachments` tetap diprioritaskan), sementara akses URL publik `/storage/` tetap diblokir.
 
 ---
 
@@ -136,7 +136,7 @@ Modul ini merupakan inti operasional HaloAPU yang menangani pengajuan permintaan
 - **Test Terkait**:
   - `tests/Feature/{TicketWorkQueueTest,TicketQueueSwapTest,TicketWorkHoursTest}.php`
   - `tests/Feature/{AdminTicketFilterTest,AdminSelfTicketCancelTest,AdminStatusNoteOptionalTest,TicketCancelVsRejectTest}.php`
-  - `tests/Feature/{BulkTicketTest,TicketCommentEditTest,TicketReplyAttachmentOnlyTest,AttachmentUploadLimitTest,ApiTicketIdempotencyTest,DocumentReaderAndPreviewTest}.php`
+  - `tests/Feature/{BulkTicketTest,TicketCommentEditTest,TicketReplyAttachmentOnlyTest,AttachmentUploadLimitTest,ApiTicketIdempotencyTest,DocumentReaderAndPreviewTest,LegacyAttachmentFallbackTest}.php`
   - `tests/Feature/{TicketAssignedBroadcastPayloadTest,TicketAssignedNotificationTest,TicketRealtimePollAndChannelTest,TicketSourceTest,MobileSlaPriorityTest}.php`
 
 ---
@@ -152,6 +152,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-16 | `Fix` | Tambah *read-only fallback* terotorisasi di `DocumentContentService` (memeriksa disk privat `attachments` dahulu lalu fallback ke disk `public` khusus prefix `ticket-attachments/` & `chat_attachments/`/`chat-attachments/`) dan terapkan pada seluruh endpoint unduhan/view/pratinjau tiket, Mobile API, HaloAPU AI, serta SPARC agar lampiran lama langsung terbaca kembali sebelum maupun sesudah `attachments:privatize` tanpa membuka URL publik `/storage/`. | `DocumentContentService.php`, `Admin/TicketController.php`, `User/TicketHistoryController.php`, `SparcIntegrationController.php`, `LegacyAttachmentFallbackTest.php` |
 | 2026-12-16 | `Fix` | Normalisasi `priority` pada Mobile API (`POST /api/tickets`, `PATCH /api/tickets/{id}/priority`) dan `TicketFormEditor` (memetakan `'normal'`/`'medium'`/`'low'`/`'high'`/`'urgent'` ke `Rendah`/`Sedang`/`Tinggi`/`Urgen`, default `'Sedang'`) agar perhitungan SLA maupun edit form tidak jatuh ke fallback 60 menit atau gagal validasi prioritas. | `Api/TicketController.php`, `TicketFormEditor.php`, `MobileSlaPriorityTest.php` |
 | 2026-12-16 | `Feat` | Tambah guard idempotensi opsional `X-Idempotency-Key` berbasis `Cache::lock` & cache 24 jam pada `POST /api/tickets` agar pengiriman ulang antrean offline mobile setelah timeout tidak menghasilkan tiket duplikat. | `Api/TicketController.php`, `ApiTicketIdempotencyTest.php` |
 | 2026-12-16 | `Feat` | Perluas format lampiran dokumen (`ppt`, `pptx`, `rtf`, `odt`, `ods`, `odp`, `zip`) beserta validasi MIME konten aman (`UploadValidation::attachmentRules()`) di Web/Mobile API dan perbaiki `file_picker` Android (`FileType.any`) agar seluruh dokumen non-gambar dapat dipilih & diunggah. | `UploadValidation.php`, `Api/TicketController.php`, `attachment_service.dart` |

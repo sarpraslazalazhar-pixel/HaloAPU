@@ -448,11 +448,10 @@ class ChatController extends Controller
 
         Gate::forUser($admin)->authorize('view', $message->conversation);
 
-        if (!Storage::disk('attachments')->exists($attachment->file_path)) {
-            abort(404, 'File tidak ditemukan');
-        }
-
-        return Storage::disk('attachments')->download($attachment->file_path, $attachment->file_name, ['Cache-Control' => 'private, no-store']);
+        return DocumentContentService::downloadAttachment(
+            (string) $attachment->file_path,
+            (string) ($attachment->file_name ?: basename((string) $attachment->file_path)),
+        );
     }
 
     public function viewAttachment(ChatAttachment $attachment)

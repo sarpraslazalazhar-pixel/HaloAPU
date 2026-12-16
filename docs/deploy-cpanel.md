@@ -37,12 +37,7 @@ Jalankan `npm run build` dari root proyek sebelum mengunggah rilis. Unggah
 sama. Jika rilis menambah migrasi, jalankan `php artisan migrate --force` di
 hosting sebelum membuka rilis untuk pengguna.
 
-Untuk rilis keamanan lampiran, cadangkan database dan direktori `storage/`,
-aktifkan maintenance, lalu jalankan `php artisan attachments:privatize` setelah
-deploy kode dan migrasi. Periksa pesan berkas hilang atau konflik sebelum membuka
-aplikasi. Berkas internal harus berada di `storage/app/private/attachments`,
-bukan di bawah `public/storage`. Bersihkan cache CDN/proxy lama untuk URL lampiran
-publik. URL lampiran SPARC yang baru memerlukan autentikasi integrasi.
+Untuk rilis keamanan lampiran, rute terotorisasi (Web, Mobile API, pratinjau dokumen, HaloAPU AI, dan SPARC) sudah mendukung *read-only fallback* ke berkas lama di `storage/app/public/` sehingga lampiran lama tetap dapat diakses oleh pengguna berhak bahkan sebelum perintah migrasi dijalankan, sementara URL publik `/storage/ticket-attachments/*` dan `/storage/chat_attachments/*` tetap diblokir. Meski demikian, tetap disarankan mencadangkan database dan direktori `storage/`, lalu menjalankan `php artisan attachments:privatize` setelah deploy kode dan migrasi agar berkas fisik dipindahkan keluar dari `storage/app/public/` ke `storage/app/private/attachments/`. Periksa pesan berkas hilang atau konflik setelah command selesai. Bersihkan cache CDN/proxy lama untuk URL lampiran publik. URL lampiran SPARC memerlukan autentikasi integrasi.
 
 Untuk rilis perbaikan SLA prioritas legacy (tiket aktif maupun yang sudah selesai),
 cadangkan database lalu jalankan `php artisan sla:repair-legacy-priority --dry-run`

@@ -834,11 +834,10 @@ class TicketController extends Controller
             abort(403, 'Kamu tidak berhak mengakses lampiran ini.');
         }
 
-        if (! Storage::disk('attachments')->exists($attachment->file_path)) {
-            abort(404, 'File tidak ditemukan.');
-        }
-
-        return Storage::disk('attachments')->download($attachment->file_path, $attachment->original_name, ['Cache-Control' => 'private, no-store']);
+        return DocumentContentService::downloadAttachment(
+            (string) $attachment->file_path,
+            (string) ($attachment->original_name ?: basename((string) $attachment->file_path)),
+        );
     }
 
     public function viewAttachment(TicketAttachment $attachment)

@@ -27,6 +27,7 @@ class IbadahRoutesTest extends TestCase
         $this->actingAs($user)
             ->get('/ibadah/shalat')
             ->assertOk()
+            ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
             ->assertInertia(fn (Assert $page) => $page->component('User/Ibadah/Shalat', false));
 
         $this->actingAs($user)

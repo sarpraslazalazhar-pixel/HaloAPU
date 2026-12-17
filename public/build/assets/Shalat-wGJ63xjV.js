@@ -1,0 +1,1 @@
+import"./rolldown-runtime-DAXXjFlN.js";import{Xr as e,ai as t}from"./vendor-react-D9tEXnpF.js";import{t as n}from"./PrayerScheduleView-DZC5x8dX.js";import{t as r}from"./UserLayout-D3cR-mqy.js";t();var i=e();function a(){return(0,i.jsx)(r,{title:`Jadwal Shalat`,children:(0,i.jsx)(n,{basePath:`/ibadah`})})}export{a as default};

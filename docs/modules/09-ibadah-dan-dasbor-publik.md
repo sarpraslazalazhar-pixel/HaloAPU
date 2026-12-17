@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOD-09`  
 > **Cakupan Peran:** User (Pengaju), Operator, Koordinator, Admin, Super Admin, Layar Publik (TV Token)  
-> **Terakhir Diperbarui:** 2026-12-16  
+> **Terakhir Diperbarui:** 2026-12-17  
 > **Status:** Aktif
 
 ---
@@ -40,8 +40,12 @@ Modul ini menyediakan pusat ringkasan visual dan utilitas harian bagi pengguna m
   - Jadwal Shalat: `/ibadah/shalat` & `/admin/ibadah/shalat` (`User/Ibadah/Shalat.tsx`, `Admin/Ibadah/Shalat.tsx`).
   - Dzikir Pagi & Petang Ust. Yazid bin Abdul Qadir Jawas: `/ibadah/dzikir` & `/admin/ibadah/dzikir` (`User/Ibadah/Dzikir.tsx`, `Admin/Ibadah/Dzikir.tsx`).
   - Al-Qur'an & Detail Surah (`1..114`): `/ibadah/quran`, `/ibadah/quran/{nomor}`, `/admin/ibadah/quran`, `/admin/ibadah/quran/{nomor}` (`IbadahController`, validasi `nomor` `1..114` atau abort 404).
-- **Integrasi Client-Side & Penyimpanan Lokal (`ibadahApi.ts`, `ibadahStorage.ts`)**:
-  - Mengambil jadwal shalat & daftar kota Indonesia dari `https://api.myquran.com/v2/sholat` (dilengkapi `FALLBACK_POPULAR_CITIES` 25 kota utama Indonesia bila offline) serta data Al-Qur'an dari `https://equran.id/api/v2`, divalidasi dengan `zod`.
+- **Integrasi Client-Side & Penyimpanan Lokal (`ibadahApi.ts`, `ibadahLocation.ts`, `ibadahStorage.ts`)**:
+  - Mengambil jadwal shalat & daftar kota Indonesia dari `https://api.myquran.com/v2/sholat` (dilengkapi `FALLBACK_POPULAR_CITIES` kota/kabupaten utama Indonesia bila offline) serta data Al-Qur'an dari `https://equran.id/api/v2`, divalidasi dengan `zod`.
+  - **Deteksi Lokasi GPS Otomatis (`PrayerScheduleView.tsx`, `ibadahLocation.ts`, `detectPrayerCityByBrowserGps`)**:
+    - Menyediakan tombol **Lokasi GPS** di top bar Jadwal Shalat maupun **Gunakan Lokasi Saat Ini (GPS)** pada modal Pilih Kota (berlaku untuk User & Admin).
+    - Membaca koordinat via `navigator.geolocation`, melakukan reverse geocoding ke BigDataCloud (`api.bigdatacloud.net`, fallback OpenStreetMap Nominatim), lalu mencocokkan wilayah Indonesia (termasuk pembedaan `Kota` vs `Kab.` dan pemetaan wilayah DKI Jakarta ke `KOTA JAKARTA`) ke daftar kota resmi Kemenag RI.
+    - Middleware `SecurityHeaders` mengatur `Permissions-Policy: camera=(), microphone=(), geolocation=(self)` agar browser mengizinkan akses lokasi hanya untuk origin sendiri.
   - Konten dzikir menggunakan data lokal terstruktur `resources/js/data/dzikirYazidJawas.ts` (`DzikirView.tsx`) dengan daftar Pagi (21 bacaan) & Petang (20 bacaan) terpisah, nama doa/surat pada header navigasi cepat (*auto-scroll*), badge kategori, judul adaptif khusus waktu Pagi/Petang, serta pemilihan periode otomatis berdasarkan jadwal shalat lokal (`resolveDzikirPeriodForSchedule`: **Dzikir Pagi** mulai Subuh hingga sebelum Ashar, **Dzikir Petang** mulai Ashar hingga sebelum Subuh).
   - Seluruh preferensi kota (`haloapu.ibadah.selectedCity`), cache jadwal shalat (maks `MAX_CACHED_MONTHS = 2`), penghitung tasbih/dzikir harian (`dzikirCountsPrefix`), daftar/detail surah (maks `MAX_CACHED_SURAHS = 15`), penanda terakhir baca (`quranLastRead`), bookmark (`quranBookmarks`), dan preferensi tampilan Al-Qur'an (`haloapu.ibadah.quran.displaySettings`: ukuran huruf, tampilkan Latin, terjemahan, serta toggle warna tajwid) disimpan murni di `localStorage` tanpa menambah beban tabel database server.
   - **Tipografi LPMQ Isep Misbah & Pewarnaan Hukum Tajwid**:
@@ -72,18 +76,20 @@ Modul ini menyediakan pusat ringkasan visual dan utilitas harian bagi pengguna m
   - `resources/js/Pages/Admin/Dashboard/Index.tsx`
   - `resources/js/Pages/Tv/Index.tsx`
   - `resources/js/Pages/User/Ibadah/{Shalat,Dzikir,Quran,QuranSurah}.tsx` & `resources/js/Pages/Admin/Ibadah/{Shalat,Dzikir,Quran,QuranSurah}.tsx`
-  - `resources/js/lib/ibadahApi.ts`, `resources/js/lib/ibadahPeriod.ts`, `resources/js/lib/ibadahStorage.ts`, `resources/js/lib/quranTajwid.ts`, `resources/js/data/dzikirYazidJawas.ts`, `resources/fonts/LPMQIsepMisbah.ttf`, serta komponen `IbadahHubCard` dan `Components/Ibadah/TajwidText.tsx`.
+  - `resources/js/lib/ibadahApi.ts`, `resources/js/lib/ibadahLocation.ts`, `resources/js/lib/ibadahPeriod.ts`, `resources/js/lib/ibadahStorage.ts`, `resources/js/lib/quranTajwid.ts`, `resources/js/data/dzikirYazidJawas.ts`, `resources/fonts/LPMQIsepMisbah.ttf`, serta komponen `IbadahHubCard` dan `Components/Ibadah/TajwidText.tsx`.
+  - `app/Http/Middleware/SecurityHeaders.php` (`Permissions-Policy` `geolocation=(self)`).
 
 ---
 
 ## 5. Konfigurasi, Environment & Pengujian
 
 - **Environment & Konfigurasi**: `TV_DASHBOARD_TOKEN` (`.env`) / `tv_dashboard_token` (`SystemConfig`).
-- **CSP (`SecurityHeaders`)**: Pastikan koneksi client ke `api.myquran.com` dan `equran.id` tetap diizinkan oleh directive `connect-src 'self' ws: wss: https:`.
+- **CSP & Permissions (`SecurityHeaders`)**: Pastikan koneksi client ke `api.myquran.com`, `equran.id`, `api.bigdatacloud.net`, dan `nominatim.openstreetmap.org` tetap diizinkan oleh `connect-src 'self' ws: wss: https:`, serta `Permissions-Policy` mengizinkan `geolocation=(self)`.
 - **Test Terkait**:
   - `tests/Feature/IbadahRoutesTest.php`
   - `tests/Unit/Frontend/quranTajwid.test.mts` (`node --test`)
   - `tests/Unit/Frontend/dzikirYazidJawas.test.mts` (`node --test`)
+  - `tests/Unit/Frontend/ibadahLocation.test.mts` (`node --test`)
 
 ---
 
@@ -98,6 +104,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-17 | `Feat` | Penambahan deteksi lokasi GPS otomatis pada Jadwal Shalat (Web & Mobile, User & Admin) dengan pencocokan kota/kabupaten Kemenag RI dan pembaruan `Permissions-Policy` `geolocation=(self)`. | `ibadahLocation.ts`, `ibadahApi.ts`, `PrayerScheduleView.tsx`, `SecurityHeaders.php`, `ibadahLocation.test.mts` |
 | 2026-12-16 | `Feat` | Penyesuaian otomatis tab Dzikir Pagi (Subuh s.d. sebelum Ashar) dan Dzikir Petang (Ashar s.d. sebelum Subuh) mengikuti jadwal shalat lokal pada dashboard dan halaman dzikir Web & Mobile. | `ibadahPeriod.ts`, `ibadahStorage.ts`, `DzikirView.tsx`, `IbadahHubCard.tsx` |
 | 2026-12-16 | `Feat` | Pembaruan header navigasi cepat Dzikir Pagi & Petang dengan nama doa/surat (*auto-scroll*), badge kategori, serta pemisahan judul khusus Pagi dan Petang di Web & Mobile (User & Admin). | `dzikirYazidJawas.ts`, `DzikirView.tsx`, `dzikirYazidJawas.test.mts` |
 | 2026-12-16 | `Feat` | Penggantian font Arab Al-Qur'an ke `LPMQ Isep Misbah` (Mushaf Standar Kemenag RI), penambahan pewarnaan otomatis 8 hukum tajwid beserta toggle & panduan legenda warna, dan persistensi tampilan bacaan pada Web & Mobile (User & Admin). | `resources/fonts/LPMQIsepMisbah.ttf`, `quranTajwid.ts`, `TajwidText.tsx`, `QuranSurahView.tsx`, `QuranListView.tsx` |

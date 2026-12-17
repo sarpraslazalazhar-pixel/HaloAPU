@@ -6,6 +6,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Loader2,
+  LocateFixed,
   MapPin,
   RefreshCw,
   Search,
@@ -15,12 +17,14 @@ import {
   Moon,
   AlertCircle,
   Check,
+  X,
 } from 'lucide-react';
 import type { DailyPrayerSchedule, IbadahBasePath, NextPrayerInfo, PrayerCity } from '@/types/ibadah';
 import { getSelectedCity, setSelectedCity } from '@/lib/ibadahStorage';
 import {
   FALLBACK_POPULAR_CITIES,
   computeNextPrayer,
+  detectPrayerCityByBrowserGps,
   fetchPrayerCities,
   fetchScheduleForDate,
   formatDisplayCityName,
@@ -40,6 +44,11 @@ interface PrayerCardEntry {
   time: string;
   isFardhu: boolean;
   periodTag: string;
+}
+
+interface GpsFeedbackNotice {
+  kind: 'success' | 'error';
+  message: string;
 }
 
 function isSameCalendarDay(a: Date, b: Date): boolean {
@@ -97,6 +106,8 @@ export default function PrayerScheduleView({ basePath }: PrayerScheduleViewProps
   const [cityQuery, setCityQuery] = useState<string>('');
   const [cities, setCities] = useState<PrayerCity[]>(() => [...FALLBACK_POPULAR_CITIES]);
   const [citiesLoading, setCitiesLoading] = useState<boolean>(false);
+  const [detectingGps, setDetectingGps] = useState<boolean>(false);
+  const [gpsFeedback, setGpsFeedback] = useState<GpsFeedbackNotice | null>(null);
 
   const loadSchedule = useCallback(async (activeCity: PrayerCity, targetDate: Date) => {
     setLoading(true);
@@ -190,7 +201,47 @@ export default function PrayerScheduleView({ basePath }: PrayerScheduleViewProps
   const handleSelectCity = (chosen: PrayerCity) => {
     setSelectedCity(chosen);
     setCity(chosen);
+    setGpsFeedback(null);
     setCityDialogOpen(false);
+  };
+
+  const handleDetectGpsLocation = async () => {
+    if (detectingGps) {
+      return;
+    }
+
+    setDetectingGps(true);
+    setGpsFeedback(null);
+
+    try {
+      const result = await detectPrayerCityByBrowserGps();
+
+      if (result.ok) {
+        setSelectedCity(result.city);
+        setCity(result.city);
+        setCityDialogOpen(false);
+
+        const detectedName = formatDisplayCityName(result.city.lokasi);
+
+        const areaNote =
+          result.detectedArea !== null &&
+          !result.detectedArea.toLowerCase().includes(detectedName.toLowerCase())
+            ? ` (${result.detectedArea})`
+            : '';
+
+        setGpsFeedback({
+          kind: 'success',
+          message: `Lokasi jadwal shalat diperbarui otomatis ke ${detectedName}${areaNote} via GPS.`,
+        });
+      } else {
+        setGpsFeedback({
+          kind: 'error',
+          message: result.message,
+        });
+      }
+    } finally {
+      setDetectingGps(false);
+    }
   };
 
   const shiftDate = (days: number) => {
@@ -239,16 +290,61 @@ export default function PrayerScheduleView({ basePath }: PrayerScheduleViewProps
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setCityDialogOpen(true)}
-          className="inline-flex items-center gap-2 rounded-xl border border-[#CBEBF2] bg-[#EAF8FB] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#00768C] hover:bg-[#DCF4F9] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C]"
-        >
-          <MapPin className="h-4 w-4 shrink-0" />
-          <span className="truncate max-w-[200px] sm:max-w-xs">{cityLabel}</span>
-          <span className="rounded-md bg-white/80 px-1.5 py-0.5 text-[11px] font-medium text-[#005F73]">Ubah</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleDetectGpsLocation()}
+            disabled={detectingGps}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-[#00768C] shadow-2xs hover:bg-[#EAF8FB] hover:border-[#CBEBF2] disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C]"
+            title="Deteksi kota jadwal shalat otomatis dari GPS"
+          >
+            {detectingGps ? (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            ) : (
+              <LocateFixed className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>{detectingGps ? 'Mendeteksi...' : 'Lokasi GPS'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCityDialogOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#CBEBF2] bg-[#EAF8FB] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#00768C] hover:bg-[#DCF4F9] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C]"
+          >
+            <MapPin className="h-4 w-4 shrink-0" />
+            <span className="truncate max-w-[200px] sm:max-w-xs">{cityLabel}</span>
+            <span className="rounded-md bg-white/80 px-1.5 py-0.5 text-[11px] font-medium text-[#005F73]">Ubah</span>
+          </button>
+        </div>
       </div>
+
+      {gpsFeedback !== null && !cityDialogOpen && (
+        <div
+          role={gpsFeedback.kind === 'error' ? 'alert' : 'status'}
+          className={`flex items-start justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm ${
+            gpsFeedback.kind === 'success'
+              ? 'border-[#CBEBF2] bg-[#EAF8FB] text-[#005F73]'
+              : 'border-rose-200 bg-rose-50 text-rose-800'
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            {gpsFeedback.kind === 'success' ? (
+              <LocateFixed className="mt-0.5 h-4 w-4 shrink-0 text-[#00768C]" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+            )}
+            <span className="font-medium">{gpsFeedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGpsFeedback(null)}
+            className="rounded-md p-0.5 hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C]"
+            aria-label="Tutup pemberitahuan lokasi GPS"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Hero Countdown Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#005F73] via-[#00768C] to-[#0096B4] p-5 sm:p-7 text-white shadow-md">
@@ -431,9 +527,42 @@ export default function PrayerScheduleView({ basePath }: PrayerScheduleViewProps
           <DialogHeader>
             <DialogTitle>Pilih Kota / Kabupaten</DialogTitle>
             <DialogDescription>
-              Cari wilayah sesuai daftar resmi Kementerian Agama RI.
+              Cari wilayah sesuai daftar resmi Kementerian Agama RI atau gunakan GPS.
             </DialogDescription>
           </DialogHeader>
+
+          <button
+            type="button"
+            onClick={() => void handleDetectGpsLocation()}
+            disabled={detectingGps}
+            className="flex w-full items-center gap-3 rounded-xl border border-[#CBEBF2] bg-[#EAF8FB] px-3.5 py-2.5 text-left transition-colors hover:bg-[#DCF4F9] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00768C]"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#00768C] shadow-2xs">
+              {detectingGps ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <LocateFixed className="h-4 w-4" aria-hidden="true" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-[#005F73]">
+                {detectingGps ? 'Mendeteksi lokasi GPS...' : 'Gunakan Lokasi Saat Ini (GPS)'}
+              </span>
+              <span className="block text-xs text-slate-600">
+                Sesuaikan jadwal shalat otomatis berdasarkan lokasi Anda
+              </span>
+            </span>
+          </button>
+
+          {gpsFeedback !== null && gpsFeedback.kind === 'error' && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+              <span>{gpsFeedback.message}</span>
+            </div>
+          )}
 
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />

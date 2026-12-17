@@ -42,8 +42,8 @@ class SecurityHeaders
         // Control referrer information sent with requests
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
 
-        // Restrict browser features (camera, microphone, geolocation)
-        $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+        // Restrict browser features (allow geolocation only on first-party origin for Jadwal Shalat)
+        $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
 
         // Prevent search engines from indexing internal helpdesk data (allow public login/home)
         if (!$request->is('login') && !$request->is('/') && !$request->is('images/*')) {

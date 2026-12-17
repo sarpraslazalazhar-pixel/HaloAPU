@@ -17,6 +17,12 @@ import type {
   SurahSummary,
 } from '@/types/ibadah';
 import { parseTimeMinutes, resolveDzikirPeriodForSchedule } from '@/lib/ibadahPeriod';
+import {
+  matchPrayerCityFromHints,
+  parseBigDataCloudReverseGeocode,
+  parseNominatimReverseGeocode,
+} from '@/lib/ibadahLocation';
+import type { ReverseGeocodeResult } from '@/lib/ibadahLocation';
 
 export { resolveDzikirPeriodForSchedule };
 
@@ -24,32 +30,42 @@ const MYQURAN_BASE_URL = 'https://api.myquran.com/v2/sholat';
 
 const EQURAN_BASE_URL = 'https://equran.id/api/v2';
 
+const BIGDATACLOUD_REVERSE_URL = 'https://api.bigdatacloud.net/data/reverse-geocode-client';
+
+const NOMINATIM_REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
+
 export const FALLBACK_POPULAR_CITIES: readonly PrayerCity[] = [
   { id: '1301', lokasi: 'KOTA JAKARTA' },
+  { id: '1302', lokasi: 'KAB. KEPULAUAN SERIBU' },
   { id: '1219', lokasi: 'KOTA BANDUNG' },
+  { id: '1201', lokasi: 'KAB. BANDUNG' },
   { id: '1638', lokasi: 'KOTA SURABAYA' },
-  { id: '1434', lokasi: 'KOTA SEMARANG' },
+  { id: '1433', lokasi: 'KOTA SEMARANG' },
   { id: '1505', lokasi: 'KOTA YOGYAKARTA' },
+  { id: '1504', lokasi: 'KAB. SLEMAN' },
   { id: '0228', lokasi: 'KOTA MEDAN' },
   { id: '2622', lokasi: 'KOTA MAKASSAR' },
   { id: '1709', lokasi: 'KOTA DENPASAR' },
-  { id: '0412', lokasi: 'KOTA PALEMBANG' },
+  { id: '0816', lokasi: 'KOTA PALEMBANG' },
   { id: '1221', lokasi: 'KOTA BEKASI' },
+  { id: '1203', lokasi: 'KAB. BEKASI' },
   { id: '1222', lokasi: 'KOTA BOGOR' },
+  { id: '1204', lokasi: 'KAB. BOGOR' },
   { id: '1225', lokasi: 'KOTA DEPOK' },
-  { id: '1108', lokasi: 'KOTA TANGERANG' },
-  { id: '1109', lokasi: 'KOTA TANGERANG SELATAN' },
+  { id: '1107', lokasi: 'KOTA TANGERANG' },
+  { id: '1104', lokasi: 'KAB. TANGERANG' },
+  { id: '1108', lokasi: 'KOTA TANGERANG SELATAN' },
   { id: '1634', lokasi: 'KOTA MALANG' },
-  { id: '1435', lokasi: 'KOTA SURAKARTA' },
-  { id: '2310', lokasi: 'KOTA BALIKPAPAN' },
-  { id: '2311', lokasi: 'KOTA SAMARINDA' },
-  { id: '2111', lokasi: 'KOTA BANJARMASIN' },
+  { id: '1434', lokasi: 'KOTA SURAKARTA' },
+  { id: '2308', lokasi: 'KOTA BALIKPAPAN' },
+  { id: '2310', lokasi: 'KOTA SAMARINDA' },
+  { id: '2113', lokasi: 'KOTA BANJARMASIN' },
   { id: '0119', lokasi: 'KOTA BANDA ACEH' },
   { id: '0314', lokasi: 'KOTA PADANG' },
-  { id: '0413', lokasi: 'KOTA PEKANBARU' },
-  { id: '1005', lokasi: 'KOTA BANDAR LAMPUNG' },
+  { id: '0412', lokasi: 'KOTA PEKANBARU' },
+  { id: '1014', lokasi: 'KOTA BANDAR LAMPUNG' },
   { id: '1810', lokasi: 'KOTA MATARAM' },
-  { id: '2407', lokasi: 'KOTA MANADO' },
+  { id: '2914', lokasi: 'KOTA MANADO' },
 ];
 
 const HIJRI_MONTH_NAMES: readonly string[] = [
@@ -532,4 +548,185 @@ export async function fetchSurahDetail(nomor: number): Promise<SurahDetail> {
   setCachedSurahDetail(detail);
 
   return detail;
+}
+
+const bigDataCloudAdminSchema = z.object({
+  name: z.string().optional(),
+  description: z.string().optional(),
+  adminLevel: z.number().optional(),
+});
+
+const bigDataCloudResponseSchema = z.object({
+  countryCode: z.string().optional(),
+  city: z.string().optional(),
+  locality: z.string().optional(),
+  principalSubdivision: z.string().optional(),
+  localityInfo: z
+    .object({
+      administrative: z.array(bigDataCloudAdminSchema).optional(),
+    })
+    .optional(),
+});
+
+const nominatimResponseSchema = z.object({
+  address: z
+    .object({
+      country_code: z.string().optional(),
+      city: z.string().optional(),
+      county: z.string().optional(),
+      municipality: z.string().optional(),
+      state_district: z.string().optional(),
+      town: z.string().optional(),
+      suburb: z.string().optional(),
+      state: z.string().optional(),
+    })
+    .optional(),
+});
+
+export interface PrayerGpsSuccess {
+  ok: true;
+  city: PrayerCity;
+  detectedArea: string | null;
+}
+
+export interface PrayerGpsFailure {
+  ok: false;
+  message: string;
+}
+
+export type PrayerGpsDetectionResult = PrayerGpsSuccess | PrayerGpsFailure;
+
+async function reverseGeocodeCoordinates(
+  latitude: number,
+  longitude: number,
+): Promise<ReverseGeocodeResult | null> {
+  try {
+    const bdcUrl = `${BIGDATACLOUD_REVERSE_URL}?latitude=${encodeURIComponent(String(latitude))}&longitude=${encodeURIComponent(String(longitude))}&localityLanguage=id`;
+
+    const response = await fetch(bdcUrl);
+
+    if (response.ok) {
+      const parsed = bigDataCloudResponseSchema.safeParse(await response.json());
+
+      if (parsed.success) {
+        const geocode = parseBigDataCloudReverseGeocode(parsed.data);
+
+        if (geocode.hints.length > 0 || geocode.countryCode !== null) {
+          return geocode;
+        }
+      }
+    }
+  } catch {
+    // Fallback ke Nominatim bila BigDataCloud tidak terjangkau.
+  }
+
+  try {
+    const nomUrl = `${NOMINATIM_REVERSE_URL}?format=jsonv2&lat=${encodeURIComponent(String(latitude))}&lon=${encodeURIComponent(String(longitude))}&zoom=10&accept-language=id`;
+
+    const response = await fetch(nomUrl);
+
+    if (response.ok) {
+      const parsed = nominatimResponseSchema.safeParse(await response.json());
+
+      if (parsed.success) {
+        const geocode = parseNominatimReverseGeocode(parsed.data);
+
+        if (geocode.hints.length > 0 || geocode.countryCode !== null) {
+          return geocode;
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+function requestBrowserPosition(): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      enableHighAccuracy: false,
+      timeout: 12000,
+      maximumAge: 300000,
+    });
+  });
+}
+
+function mapGeolocationErrorMessage(error: GeolocationPositionError): string {
+  if (error.code === error.PERMISSION_DENIED) {
+    return 'Izin akses lokasi ditolak browser. Aktifkan izin lokasi untuk situs ini lalu coba lagi.';
+  }
+
+  if (error.code === error.TIMEOUT) {
+    return 'Waktu deteksi lokasi GPS habis. Pastikan layanan lokasi aktif lalu coba lagi.';
+  }
+
+  return 'Lokasi perangkat belum dapat ditentukan. Periksa sinyal GPS/jaringan lalu coba lagi.';
+}
+
+/**
+ * Mendeteksi koordinat GPS browser lalu mencocokkannya ke daftar kota resmi Kemenag RI.
+ */
+export async function detectPrayerCityByBrowserGps(): Promise<PrayerGpsDetectionResult> {
+  if (!('geolocation' in navigator)) {
+    return {
+      ok: false,
+      message: 'Browser ini tidak mendukung deteksi lokasi GPS. Silakan pilih kota manual.',
+    };
+  }
+
+  let position: GeolocationPosition;
+
+  try {
+    position = await requestBrowserPosition();
+  } catch (err) {
+    if (err instanceof GeolocationPositionError) {
+      return {
+        ok: false,
+        message: mapGeolocationErrorMessage(err),
+      };
+    }
+
+    return {
+      ok: false,
+      message: 'Gagal mengakses lokasi GPS. Pastikan situs dibuka melalui HTTPS dan izin lokasi diaktifkan.',
+    };
+  }
+
+  const geocode = await reverseGeocodeCoordinates(
+    position.coords.latitude,
+    position.coords.longitude,
+  );
+
+  if (geocode === null) {
+    return {
+      ok: false,
+      message: 'Gagal mengenali nama kota dari GPS. Periksa koneksi internet Anda lalu coba lagi.',
+    };
+  }
+
+  if (geocode.countryCode !== null && geocode.countryCode !== 'ID') {
+    return {
+      ok: false,
+      message: 'Lokasi GPS berada di luar Indonesia. Jadwal Kemenag RI hanya mencakup wilayah Indonesia; silakan pilih kota manual.',
+    };
+  }
+
+  const cities = await fetchPrayerCities();
+
+  const matched = matchPrayerCityFromHints(cities, geocode.hints);
+
+  if (matched === null) {
+    return {
+      ok: false,
+      message: 'Kota dari lokasi GPS belum cocok dengan daftar Kemenag RI. Silakan pilih kota secara manual.',
+    };
+  }
+
+  return {
+    ok: true,
+    city: matched,
+    detectedArea: geocode.displayArea,
+  };
 }

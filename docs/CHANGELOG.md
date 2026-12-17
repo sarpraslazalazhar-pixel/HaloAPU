@@ -13,6 +13,9 @@ Untuk rilis fitur besar atau perubahan lintas modul:
 
 ---
 
+## [2026-12-17] Bundling Skema Form `/api/services` & Validasi Field Wajib Mobile API
+- [Form Builder (`MOD-03`)](modules/03-form-builder-dan-master-data.md) dan [Tiketing (`MOD-02`)](modules/02-tiketing-dan-siklus-hidup.md): membundel relasi `subUnits.formFields` terurut (`orderBy('urutan')`) ke dalam payload `GET /api/services` (`Api\ServiceController::index()`) agar aplikasi mobile otomatis meng-cache seluruh skema formulir offline sejak login/buka dasbor, serta menegakkan validasi field wajib & lampiran wajib bercabang (`isApiFieldVisible()`, `validateRequiredApiFields()`) pada `POST /api/tickets` sehingga pengajuan tanpa isi formulir wajib ditolak HTTP `422` (`ApiServiceAndRequiredFieldsTest.php`).
+
 ## [2026-12-17] Perbaikan Tampilan & Validasi Reservasi Kendaraan/Ruangan Berhari-Hari
 - [Live Monitor & Booking (`MOD-05`)](modules/05-live-monitor-booking-dan-peminjaman-alat.md): mengekspansi booking lintas hari ke setiap tanggal aktif pada kalender Web (`/monitor`, `/admin/monitor`, `MonitorCalendar.tsx`) dan Mobile API (`GET /api/monitor/calendar`) melalui `BookingService::expandBookingsByDate()`, menyatukan validasi pembuatan booking pada Web Wizard, Admin/Bulk, dan Mobile API lewat `BookingService::resolveBookingForCreation()` dengan fallback `resolveEndDateFieldId()` serta pembaruan SLA `TicketSlaSchedule`, dan memperbarui tampilan jadwal reservasi, mini-bar slot harian, deteksi bentrok multi-hari, serta invalidasi cache monitor pada aplikasi Mobile Flutter.
 

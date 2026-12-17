@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOD-03`  
 > **Cakupan Peran:** Admin, Super Admin (Kelola Master Data & Form); User & Mobile API (Konsumsi Formulir)  
-> **Terakhir Diperbarui:** 2026-12-13  
+> **Terakhir Diperbarui:** 2026-12-17  
 > **Status:** Aktif
 
 ---
@@ -55,7 +55,7 @@ Modul ini mengelola seluruh struktur referensi organisasi, katalog layanan, dan 
 
 ### 2.4 API Dropdown & Katalog Layanan Mobile
 - **Web Dependent Dropdown (`/api/org-units/{divisiId}`, `/api/sub-units/{unitId}`, `/api/form-fields/{subUnitId}`)**: `DropdownController` menyajikan data berjenjang dengan header `Cache-Control: no-cache, no-store, must-revalidate` agar perubahan master data langsung terlihat tanpa cache basi.
-- **Mobile Services API (`GET /api/services`, `GET /api/services/{subUnitId}/fields`)**: `Api\ServiceController` mengirim struktur layanan aktif lengkap beserta definisi field untuk dirender di aplikasi Flutter.
+- **Mobile Services API (`GET /api/services`, `GET /api/services/{subUnitId}/fields`)**: `Api\ServiceController::index()` kini memuat relasi `subUnits.formFields` terurut (`orderBy('urutan')`) langsung di dalam respons `GET /api/services` agar aplikasi Flutter otomatis menyemaikan seluruh skema formulir offline begitu katalog ditarik saat login/dasbor (endpoint `GET /api/services/{subUnitId}/fields` tetap tersedia untuk fallback/refresh satuan).
 
 ---
 
@@ -101,6 +101,7 @@ Modul ini mengelola seluruh struktur referensi organisasi, katalog layanan, dan 
 
 - **Zona Waktu Validasi Tanggal**: Menggunakan `config('app.timezone', 'Asia/Jakarta')` di backend dan `APP_TIMEZONE = 'Asia/Jakarta'` di `dateFieldBounds.ts`.
 - **Test Terkait**:
+  - `tests/Feature/ApiServiceAndRequiredFieldsTest.php`
   - `tests/Feature/FormFieldDateRestrictionTest.php`
   - `tests/Feature/SlaFormDeadlineTest.php`
 
@@ -117,6 +118,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-17 | `Fix` | Bundel relasi `subUnits.formFields` terurut (`orderBy('urutan')`) ke dalam payload `GET /api/services` (`Api\ServiceController::index()`) agar aplikasi mobile menyimpan seluruh skema formulir offline tanpa menunggu halaman Buat Tiket dibuka. | `Api/ServiceController.php`, `ApiServiceAndRequiredFieldsTest.php` |
 | 2026-12-13 | `Docs` | Dokumentasi awal modul Form Builder & Master Data berdasarkan codebase aktual. | `docs/modules/03-form-builder-dan-master-data.md` |
 | 2026-12-11 | `Fix` | Perbaiki simpan coretan gambar pada `ImageEditorModal` agar kompatibel dengan kebijakan CSP (konversi base64 data URL langsung ke `Blob` tanpa `fetch(dataUrl)`). | `1f54161` / `ImageEditorModal.tsx` |
 | 2026-12-09 | `Feat` | Jadikan mode *"Mulai hari ini - bebas bulan"* sebagai default field tanggal (`restrict_to_submission_month = false`) serta tambah opsi *"Bebas semua tanggal (termasuk lampau)"* (`allow_past_dates`). | `33522ad`, `589cf35` / `FormFieldController.php`, `FormFieldDateValidator.php` |

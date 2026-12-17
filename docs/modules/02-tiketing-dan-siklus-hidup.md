@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOD-02`  
 > **Cakupan Peran:** User (Pengaju), Operator, Koordinator, Admin, Super Admin  
-> **Terakhir Diperbarui:** 2026-12-16  
+> **Terakhir Diperbarui:** 2026-12-17  
 > **Status:** Aktif
 
 ---
@@ -20,7 +20,7 @@ Modul ini merupakan inti operasional HaloAPU yang menangani pengajuan permintaan
 - **Pelacakan Sumber (`source`)**: Menyimpan asal pembuatan tiket (`web` atau `mobile`).
 - **Ticket Wizard User (`/tiket/buat`)**: Pengaju memilih **Kanal Layanan (`Unit`) → Jenis Layanan (`SubUnit`) → Form Dinamis (`form_data`) → Lampiran per field & umum (drag-and-drop `FileDropzone`) → Review & Submit**. Data organisasi pengaju (`divisi_id`, `org_unit_id`, `jabatan_id`) otomatis diambil dari profil akun yang sedang masuk.
 - **Pengajuan Tiket oleh Admin (`/admin/tiket/buat`)**: Admin, Koordinator, dan Operator dapat mengajukan tiket atas nama dirinya sendiri (`created_by_admin_id` terisi; pada Mobile API juga mencoba mencocokkan akun `User` terkait jika ada).
-- **Idempotency Guard Mobile API (`POST /api/tickets`)**: Mendukung header opsional `X-Idempotency-Key` (`8–80` karakter `[A-Za-z0-9._:-]`) berbasis `Cache::lock` dan cache `api_ticket_idemp` 24 jam (terisolasi per aktor `user:<id>` / `admin:<id>`). Pengiriman ulang antrean offline akibat timeout setelah tiket tersimpan akan mengembalikan tiket yang sama (`200`) tanpa membuat duplikat, sementara kegagalan validasi (`422`) tidak mengunci percobaan ulang.
+- **Idempotency Guard & Validasi Field Wajib Mobile API (`POST /api/tickets`)**: Mendukung header opsional `X-Idempotency-Key` (`8–80` karakter `[A-Za-z0-9._:-]`) berbasis `Cache::lock` dan cache `api_ticket_idemp` 24 jam (terisolasi per aktor `user:<id>` / `admin:<id>`). Pengiriman ulang antrean offline akibat timeout setelah tiket tersimpan akan mengembalikan tiket yang sama (`200`) tanpa membuat duplikat, sementara kegagalan validasi (`422`) tidak mengunci percobaan ulang. Controller juga memvalidasi field & lampiran berflag `wajib` yang terlihat pada cabang aktif (`isApiFieldVisible()`, `validateRequiredApiFields()`; mengabaikan `info_peraturan` dan tetap mengizinkan nilai `'0'`) sehingga payload kosong/parsial ditolak dengan HTTP `422` (`form_data.<id>` / `attachments.<id>`).
 - **Pengajuan Banyak Tiket (`BulkCreate`)**:
   - Tersedia bagi **User** (`/tiket/buat-banyak`, `User\BulkTicketController`) maupun **Admin/Super Admin** (`/admin/tickets/bulk-create`, `Admin\BulkTicketController`).
   - Dibatasi maksimal **5 tiket (`BulkStoreTicketRequest::MAX_TICKETS = 5`)** per pengiriman, diproses atomik dalam satu transaksi database via `AdminTicketCreator` (jika 1 baris gagal validasi atau simpan file gagal, seluruh transaksi & file di-rollback bersih).
@@ -136,7 +136,7 @@ Modul ini merupakan inti operasional HaloAPU yang menangani pengajuan permintaan
 - **Test Terkait**:
   - `tests/Feature/{TicketWorkQueueTest,TicketQueueSwapTest,TicketWorkHoursTest}.php`
   - `tests/Feature/{AdminTicketFilterTest,AdminSelfTicketCancelTest,AdminStatusNoteOptionalTest,TicketCancelVsRejectTest}.php`
-  - `tests/Feature/{BulkTicketTest,TicketCommentEditTest,TicketReplyAttachmentOnlyTest,AttachmentUploadLimitTest,ApiTicketIdempotencyTest,DocumentReaderAndPreviewTest,LegacyAttachmentFallbackTest}.php`
+  - `tests/Feature/{BulkTicketTest,TicketCommentEditTest,TicketReplyAttachmentOnlyTest,AttachmentUploadLimitTest,ApiTicketIdempotencyTest,ApiServiceAndRequiredFieldsTest,DocumentReaderAndPreviewTest,LegacyAttachmentFallbackTest}.php`
   - `tests/Feature/{TicketAssignedBroadcastPayloadTest,TicketAssignedNotificationTest,TicketRealtimePollAndChannelTest,TicketSourceTest,MobileSlaPriorityTest}.php`
 
 ---
@@ -152,6 +152,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-17 | `Fix` | Tambahkan validasi field wajib dinamis & lampiran wajib bercabang (`isApiFieldVisible()`, `validateRequiredApiFields()`) pada `POST /api/tickets` sehingga pengajuan API/antrean offline tanpa isi form wajib ditolak HTTP `422`. | `Api/TicketController.php`, `ApiServiceAndRequiredFieldsTest.php` |
 | 2026-12-16 | `Fix` | Tambah *read-only fallback* terotorisasi di `DocumentContentService` (memeriksa disk privat `attachments` dahulu lalu fallback ke disk `public` khusus prefix `ticket-attachments/` & `chat_attachments/`/`chat-attachments/`) dan terapkan pada seluruh endpoint unduhan/view/pratinjau tiket, Mobile API, HaloAPU AI, serta SPARC agar lampiran lama langsung terbaca kembali sebelum maupun sesudah `attachments:privatize` tanpa membuka URL publik `/storage/`. | `DocumentContentService.php`, `Admin/TicketController.php`, `User/TicketHistoryController.php`, `SparcIntegrationController.php`, `LegacyAttachmentFallbackTest.php` |
 | 2026-12-16 | `Fix` | Normalisasi `priority` pada Mobile API (`POST /api/tickets`, `PATCH /api/tickets/{id}/priority`) dan `TicketFormEditor` (memetakan `'normal'`/`'medium'`/`'low'`/`'high'`/`'urgent'` ke `Rendah`/`Sedang`/`Tinggi`/`Urgen`, default `'Sedang'`) agar perhitungan SLA maupun edit form tidak jatuh ke fallback 60 menit atau gagal validasi prioritas. | `Api/TicketController.php`, `TicketFormEditor.php`, `MobileSlaPriorityTest.php` |
 | 2026-12-16 | `Feat` | Tambah guard idempotensi opsional `X-Idempotency-Key` berbasis `Cache::lock` & cache 24 jam pada `POST /api/tickets` agar pengiriman ulang antrean offline mobile setelah timeout tidak menghasilkan tiket duplikat. | `Api/TicketController.php`, `ApiTicketIdempotencyTest.php` |

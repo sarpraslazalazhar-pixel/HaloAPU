@@ -494,7 +494,10 @@ class TicketController extends Controller
                 }
             }
 
-            $apiFields = $subUnit->formFields()->get();
+            $apiFields = $subUnit->formFields()->orderBy('urutan')->get();
+            if ($missingFieldResponse = $this->validateRequiredApiFields($apiFields, $formData, $uploadedAttachments)) {
+                return $missingFieldResponse;
+            }
             $formData = FormFieldDateValidator::validateAndNormalize($apiFields, $formData);
             $window = TicketSlaSchedule::window(TicketSlaSchedule::inputs($subUnit, $apiFields, $formData));
             $formDeadline = TicketSlaSchedule::extensionDeadline(TicketSlaSchedule::extensionInput($subUnit, $apiFields, $formData));
@@ -637,6 +640,107 @@ class TicketController extends Controller
         } finally {
             $idempLock?->release();
         }
+    }
+
+    /**
+     * Memeriksa visibilitas field dinamis termasuk rantai parent bersarang.
+     *
+     * @param  array<string, FormField>  $fieldsById
+     * @param  array<string, mixed>  $formData
+     * @param  array<string, bool>  $visited
+     */
+    private static function isApiFieldVisible(
+        FormField $field,
+        array $fieldsById,
+        array $formData,
+        array &$visited = []
+    ): bool {
+        if (! $field->parent_field_id) {
+            return true;
+        }
+
+        $idKey = (string) $field->id;
+        if (isset($visited[$idKey])) {
+            return false;
+        }
+        $visited[$idKey] = true;
+
+        $parent = $fieldsById[(string) $field->parent_field_id] ?? null;
+        if ($parent !== null && ! self::isApiFieldVisible($parent, $fieldsById, $formData, $visited)) {
+            return false;
+        }
+
+        return FormFieldDateValidator::isFieldVisible($field, $formData);
+    }
+
+    /**
+     * Validasi field & lampiran wajib yang tampil pada formulir mobile API.
+     *
+     * @param  \Illuminate\Support\Collection<int, FormField>  $apiFields
+     * @param  array<string, mixed>  $formData
+     */
+    private function validateRequiredApiFields(
+        $apiFields,
+        array $formData,
+        mixed $uploadedAttachments
+    ): ?\Illuminate\Http\JsonResponse {
+        $fieldsById = $apiFields->keyBy(fn (FormField $field) => (string) $field->id)->all();
+        $attachmentsMap = is_array($uploadedAttachments) ? $uploadedAttachments : [];
+
+        foreach ($apiFields as $field) {
+            if (! $field->wajib || $field->tipe_field === 'info_peraturan') {
+                continue;
+            }
+
+            if (! self::isApiFieldVisible($field, $fieldsById, $formData)) {
+                continue;
+            }
+
+            $fieldKey = (string) $field->id;
+
+            if ($field->isUpload()) {
+                $rawFiles = $attachmentsMap[$fieldKey] ?? $attachmentsMap[(int) $field->id] ?? null;
+                $files = is_array($rawFiles) ? $rawFiles : ($rawFiles !== null ? [$rawFiles] : []);
+                $hasValidUpload = collect($files)->contains(
+                    fn ($f) => $f instanceof UploadedFile && $f->isValid()
+                );
+
+                if (! $hasValidUpload) {
+                    $message = "Lampiran \"{$field->label}\" wajib diunggah.";
+
+                    return response()->json([
+                        'message' => $message,
+                        'errors' => [
+                            'attachments.'.$fieldKey => [$message],
+                        ],
+                    ], 422);
+                }
+
+                continue;
+            }
+
+            $value = array_key_exists($fieldKey, $formData) ? $formData[$fieldKey] : null;
+            $isEmpty = match (true) {
+                $value === null => true,
+                is_string($value) => trim($value) === '',
+                is_array($value) => $value === [],
+                is_bool($value) => $value === false,
+                default => false,
+            };
+
+            if ($isEmpty) {
+                $message = "Field \"{$field->label}\" wajib diisi.";
+
+                return response()->json([
+                    'message' => $message,
+                    'errors' => [
+                        'form_data.'.$fieldKey => [$message],
+                    ],
+                ], 422);
+            }
+        }
+
+        return null;
     }
 
     /**

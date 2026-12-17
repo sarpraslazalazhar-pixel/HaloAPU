@@ -10,14 +10,21 @@ use Illuminate\Http\Request;
 class ServiceController extends Controller
 {
     /**
-     * Get all active Units along with their active SubUnits.
+     * Get all active Units along with their active SubUnits and ordered FormFields
+     * so mobile clients can cache full ticket forms in one request for offline mode.
      */
     public function index()
     {
-        $units = Unit::aktif()->with(['subUnits' => fn ($q) => $q->aktif()])->get();
+        $units = Unit::aktif()
+            ->with([
+                'subUnits' => fn ($q) => $q->aktif()->with([
+                    'formFields' => fn ($fq) => $fq->orderBy('urutan'),
+                ]),
+            ])
+            ->get();
 
         return response()->json([
-            'data' => $units
+            'data' => $units,
         ]);
     }
 

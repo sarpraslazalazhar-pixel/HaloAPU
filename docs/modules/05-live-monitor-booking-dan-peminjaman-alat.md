@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOD-05`  
 > **Cakupan Peran:** User (Pengaju), Operator, Koordinator, Admin, Admin GA/Sarpras, Super Admin  
-> **Terakhir Diperbarui:** 2026-12-13  
+> **Terakhir Diperbarui:** 2026-12-17  
 > **Status:** Aktif
 
 ---
@@ -19,7 +19,10 @@ Modul ini memantau ketersediaan aset operasional secara langsung (*Live Monitor*
 - **Portal Monitor Web & Mobile**:
   - User Web mengakses `/monitor` (`MonitorController::userIndex()`, render `User/Monitor/Index`).
   - Admin Web mengakses `/admin/monitor` (`MonitorController::adminIndex()`, render `Admin/Monitor/Index`).
-  - API Mobile menggunakan `GET /api/monitor/assets` (`?tipe=`) dan `GET /api/monitor/calendar` (`?days=30`) pada `MonitorApiController`.
+  - API Mobile menggunakan `GET /api/monitor/assets` (`?tipe=`) dan `GET /api/monitor/calendar` (`?days=30`, rentang `1..365`) pada `MonitorApiController`.
+- **Ekspansi Kalender & Jadwal Reservasi Multi-Hari (`BookingService::expandBookingsByDate()`)**:
+  - Booking kendaraan/ruangan yang berlangsung lintas hari diekspansi ke seluruh tanggal aktif dalam jendela kalender (`hari ke-1` s/d `hari terakhir`, dengan batas `00:00:00` di hari berikutnya tidak memakan hari kosong baru) pada `/monitor`, `/admin/monitor` (`MonitorCalendar.tsx`), dan `GET /api/monitor/calendar` (tab **Jadwal Reservasi** Mobile).
+  - Setiap entri kalender membawa metadata harian opsional (`is_multi_day`, `day_index`, `total_days`, `day_start_time`, `day_end_time`, `is_full_day`, `waktu_hari_ini`, `rentang_lengkap`) sambil menjaga kompatibilitas kontrak payload lama.
 - **Sumber Aset Terpadu**: Menggabungkan master opsi aset pada field bertipe monitor di `form_fields` dengan histori `nama_aset` di `room_vehicle_bookings` agar aset aktif maupun historis tetap terpantau.
 - **Status Real-Time Aset (`getAssetData()`)**:
   - `Sedang Dipakai`: ada booking aktif yang rentangnya mencakup waktu sekarang.
@@ -32,6 +35,9 @@ Modul ini memantau ketersediaan aset operasional secara langsung (*Live Monitor*
   - `ticketUrlResolver()` hanya membuka tautan ke tiket milik user sendiri pada portal User (tiket pengguna lain tidak diberi tautan); Admin/Operator/Super Admin tetap dibatasi oleh `accessibleBy()`.
 
 ### 2.2 Reservasi, Sinkronisasi Jadwal, Konfirmasi User & Selesai Lebih Awal (`BookingService`)
+- **Resolusi Jadwal Multi-Hari & Pembuatan Booking Terpusat (`resolveBookingForCreation()`, `resolveEndDateFieldId()`)**:
+  - Seluruh jalur pembuatan tiket (`TicketWizardController`, `Api\TicketController`, `AdminTicketCreator`) memakai `BookingService::resolveBookingForCreation()` sehingga validasi tanggal lampau, penanganan field tanggal selesai opsional kosong (`""`), deteksi bentrok slot (`hasConflict()` dengan `lockForUpdate`), dan resolusi tanggal selesai berjalan konsisten.
+  - Bila `monitor_end_date_field_id` pada sub-unit termonitor belum dipetakan secara eksplisit, `BookingService::resolveEndDateFieldId()` otomatis mendeteksi field `tanggal` lain pada sub-unit yang berlabel akhir/selesai/kembali/sampai/pulang (selaras dengan `BookingScheduleValidator` di Mobile dan `TicketSlaSchedule::inputs()`).
 - **Sinkronisasi Otomatis saat Edit Formulir (`syncFromTicketEdit()`)**:
   - Ketika admin mengubah formulir tiket pada layanan `is_monitored`, sistem menyelesaikan ulang `nama_aset`, `kategori`, serta `tanggal_mulai` & `tanggal_selesai`, memeriksa bentrok jadwal (`hasConflict()`), memperbarui baris `room_vehicle_bookings`, dan membersihkan cache pengingat booking (`forgetReminderCache()`).
   - Status booking nonaktif didefinisikan di `INACTIVE_BOOKING_STATUSES = ['reject', 'dibatalkan', 'selesai']`.
@@ -126,6 +132,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-17 | `Fix` | Perbaiki jadwal reservasi kendaraan/ruangan berhari-hari: ekspansi booking per tanggal aktif di kalender Web & API Mobile (`BookingService::expandBookingsByDate`), satukan `resolveBookingForCreation()` & fallback `resolveEndDateFieldId()`, perbaiki mini-bar/bentrok multi-hari di Mobile (`AssetBookingScheduleWidget`, `MonitorScreen`), serta invalidasi cache monitor setelah kirim tiket. | `BookingService.php`, `MonitorController.php`, `MonitorApiController.php`, `MonitorCalendar.tsx` |
 | 2026-12-13 | `Docs` | Dokumentasi awal modul Live Monitor, Booking Ruangan/Kendaraan & Peminjaman Alat berdasarkan codebase aktual. | `docs/modules/05-live-monitor-booking-dan-peminjaman-alat.md` |
 | 2026-12-11 | `Feat` | Tambah fitur konfirmasi pemakaian/pembatalan booking bersifat info-only dari sisi pengaju/admin pemohon. | `1f54161` / `BookingService.php`, `BookingUserConfirmationNotification.php` |
 | 2026-12-08 | `Fix` | Sinkronkan otomatis data `room_vehicle_bookings` saat admin mengedit form tiket termonitor serta tambah command `booking:sync-from-tickets`. | `360138d` / `BookingService.php`, `SyncBookingsFromTicketsCommand.php` |

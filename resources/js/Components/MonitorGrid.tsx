@@ -5,7 +5,7 @@ import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
 import { Car, DoorOpen, User, Clock, Grid3X3, CalendarDays, ExternalLink, CheckCircle2, AlertTriangle } from 'lucide-react';
-import MonitorCalendar from '@/Components/MonitorCalendar';
+import MonitorCalendar, { type CalendarDay } from '@/Components/MonitorCalendar';
 
 interface AssetData {
   nama_aset: string;
@@ -22,20 +22,6 @@ interface AssetData {
   user_confirmation_label?: string | null;
   user_confirmation_note?: string | null;
   ticket_url?: string | null;
-}
-
-interface CalendarDay {
-  date: string;
-  tanggal: string;
-  bookings: {
-    nama_aset: string;
-    tipe: string;
-    jam_mulai: string;
-    jam_selesai: string;
-    user: string;
-    status: string;
-    ticket_url?: string | null;
-  }[];
 }
 
 interface MonitorGridProps {

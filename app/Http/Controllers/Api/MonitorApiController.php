@@ -208,63 +208,62 @@ class MonitorApiController extends Controller
     }
 
     /**
-     * Mengambil daftar booking mendatang (Kalender), dikelompokkan per tanggal.
+     * Mengambil daftar booking mendatang (Kalender), diekspansi per tanggal aktif.
      */
     public function calendar(Request $request)
     {
-        $now = Carbon::now();
-        $days = (int) $request->query('days', 30); // Default lihat 30 hari ke depan
-        $endDate = $now->copy()->addDays($days)->endOfDay();
+        $timezone = (string) config('app.timezone', 'Asia/Jakarta');
+        $now = Carbon::now($timezone);
+        $days = min(max((int) $request->query('days', 30), 1), 365);
+        $windowStart = $now->copy()->startOfDay();
+        $windowEnd = $now->copy()->addDays($days)->endOfDay();
 
-        $bookings = RoomVehicleBooking::whereNotIn('status', ['reject', 'dibatalkan', 'selesai'])
+        $bookings = RoomVehicleBooking::whereNotIn('status', BookingService::INACTIVE_BOOKING_STATUSES)
             ->whereHas('ticket', function ($tq) {
                 $tq->whereNotIn('status', ['reject', 'dibatalkan']);
             })
-            ->where('tanggal_selesai', '>=', $now->copy()->startOfDay())
-            ->where('tanggal_mulai', '<=', $endDate)
+            ->where('tanggal_selesai', '>=', $windowStart)
+            ->where('tanggal_mulai', '<=', $windowEnd)
             ->with(['ticket.user:id,username,name', 'ticket.createdByAdmin:id,username,name'])
             ->orderBy('tanggal_mulai', 'asc')
             ->get();
 
-        $formatWaktu = function ($start, $end) {
-            $s = Carbon::parse($start);
-            $e = Carbon::parse($end);
-            if ($s->isSameDay($e)) {
-                return $s->format('H:i') . ' - ' . $e->format('H:i');
-            }
-            return $s->format('d M H:i') . ' - ' . $e->format('d M H:i');
-        };
+        $expanded = BookingService::expandBookingsByDate($bookings, $windowStart, $windowEnd, $timezone);
 
-        // Kelompokkan per tanggal
-        $grouped = $bookings->groupBy(function ($b) {
-            return Carbon::parse($b->tanggal_mulai)->format('Y-m-d');
-        });
-
-        // Ubah format agar mudah dibaca mobile
-        $result = $grouped->map(function ($items, $date) use ($formatWaktu) {
+        $result = $expanded->map(function ($items, $date) {
             return [
                 'date' => $date,
-                'bookings' => $items->map(function ($b) use ($formatWaktu) {
+                'bookings' => $items->map(function (array $entry) {
+                    /** @var RoomVehicleBooking $b */
+                    $b = $entry['booking'];
                     $userStr = $b->ticket?->user?->name ?? $b->ticket?->createdByAdmin?->name ?? $b->ticket?->user?->username ?? $b->ticket?->createdByAdmin?->username ?? '-';
+
                     return [
                         'id' => $b->id,
                         'nama_aset' => $b->nama_aset,
                         'tipe' => $b->tipe,
                         'status' => $b->status,
                         'user' => $userStr,
-                        'waktu' => $formatWaktu($b->tanggal_mulai, $b->tanggal_selesai),
+                        'waktu' => $entry['rentang_lengkap'],
+                        'waktu_hari_ini' => $entry['waktu_hari_ini'],
+                        'day_start_time' => $entry['day_start_time'],
+                        'day_end_time' => $entry['day_end_time'],
+                        'is_multi_day' => $entry['is_multi_day'],
+                        'day_index' => $entry['day_index'],
+                        'total_days' => $entry['total_days'],
+                        'is_full_day' => $entry['is_full_day'],
                         'waktu_raw' => [
-                            'start' => $b->tanggal_mulai,
-                            'end' => $b->tanggal_selesai,
-                        ]
+                            'start' => $b->tanggal_mulai?->toIso8601String() ?? $b->tanggal_mulai,
+                            'end' => $b->tanggal_selesai?->toIso8601String() ?? $b->tanggal_selesai,
+                        ],
                     ];
-                })->values()
+                })->values(),
             ];
         })->values();
 
         return response()->json([
             'success' => true,
-            'data' => $result
+            'data' => $result,
         ]);
     }
 }

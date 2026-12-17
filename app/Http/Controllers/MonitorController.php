@@ -227,40 +227,55 @@ class MonitorController extends Controller
     }
 
     /**
-     * Data kalender: booking dikelompokkan per tanggal (30 hari ke depan).
+     * Data kalender: booking diekspansi per tanggal aktif (30 hari ke depan).
      */
     protected function getCalendarData(\Closure $ticketUrl)
     {
-        $now = Carbon::now();
+        $timezone = (string) config('app.timezone', 'Asia/Jakarta');
+        $now = Carbon::now($timezone);
+        $windowStart = $now->copy()->startOfDay();
+        $windowEnd = $now->copy()->addDays(30)->endOfDay();
 
-        $bookings = RoomVehicleBooking::whereNotIn('status', ['reject', 'dibatalkan', 'selesai'])
+        $bookings = RoomVehicleBooking::whereNotIn('status', BookingService::INACTIVE_BOOKING_STATUSES)
             ->whereHas('ticket', function ($tq) {
                 $tq->whereNotIn('status', ['reject', 'dibatalkan']);
             })
-            ->where('tanggal_selesai', '>=', $now->copy()->startOfDay())
-            ->where('tanggal_mulai', '<=', $now->copy()->addDays(30)->endOfDay())
+            ->where('tanggal_selesai', '>=', $windowStart)
+            ->where('tanggal_mulai', '<=', $windowEnd)
             ->with([
                 'ticket:id,user_id,created_by_admin_id,status',
                 'ticket.user:id,username,name',
                 'ticket.createdByAdmin:id,username,name',
             ])
             ->orderBy('tanggal_mulai')
-            ->get()
-            ->groupBy(fn ($b) => Carbon::parse($b->tanggal_mulai)->format('Y-m-d'));
+            ->get();
 
-        return $bookings->map(fn ($items, $date) => [
+        $expanded = BookingService::expandBookingsByDate($bookings, $windowStart, $windowEnd, $timezone);
+
+        return $expanded->map(fn ($items, $date) => [
             'date' => $date,
-            'tanggal' => Carbon::parse($date)->format('d M Y'),
-            'bookings' => $items->map(fn ($b) => [
-                'nama_aset' => $b->nama_aset,
-                'tipe' => $b->tipe,
-                'jam_mulai' => Carbon::parse($b->tanggal_mulai)->format('H:i'),
-                'jam_selesai' => Carbon::parse($b->tanggal_selesai)->format('H:i'),
-                'user' => $b->ticket?->user?->name ?? $b->ticket?->createdByAdmin?->name ?? $b->ticket?->user?->username ?? $b->ticket?->createdByAdmin?->username ?? '-',
-                'status' => $b->status,
-                'booking_id' => $b->id,
-                'ticket_url' => $ticketUrl($b->ticket),
-            ]),
+            'tanggal' => Carbon::parse($date, $timezone)->format('d M Y'),
+            'bookings' => $items->map(function (array $entry) use ($ticketUrl) {
+                /** @var RoomVehicleBooking $b */
+                $b = $entry['booking'];
+
+                return [
+                    'nama_aset' => $b->nama_aset,
+                    'tipe' => $b->tipe,
+                    'jam_mulai' => $entry['day_start_time'],
+                    'jam_selesai' => $entry['day_end_time'],
+                    'is_multi_day' => $entry['is_multi_day'],
+                    'day_index' => $entry['day_index'],
+                    'total_days' => $entry['total_days'],
+                    'is_full_day' => $entry['is_full_day'],
+                    'waktu_hari_ini' => $entry['waktu_hari_ini'],
+                    'rentang_lengkap' => $entry['rentang_lengkap'],
+                    'user' => $b->ticket?->user?->name ?? $b->ticket?->createdByAdmin?->name ?? $b->ticket?->user?->username ?? $b->ticket?->createdByAdmin?->username ?? '-',
+                    'status' => $b->status,
+                    'booking_id' => $b->id,
+                    'ticket_url' => $ticketUrl($b->ticket),
+                ];
+            })->values(),
         ])->values();
     }
 

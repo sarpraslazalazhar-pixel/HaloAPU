@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Admin;
 use App\Models\RoomVehicleBooking;
+use App\Services\BookingService;
 use App\Models\Ticket;
 use App\Models\TicketAttachment;
 use App\Models\TicketLog;
@@ -221,65 +222,18 @@ class AdminTicketCreator
      */
     private function createBooking(Ticket $ticket, \App\Models\SubUnit $subUnit, array $formData): void
     {
-        $assetName = $formData[(string) $subUnit->monitor_asset_field_id] ?? 'Aset Tidak Diketahui';
-
-        $dateStr = $subUnit->monitor_date_field_id
-            ? ($formData[(string) $subUnit->monitor_date_field_id] ?? now()->format('Y-m-d'))
-            : null;
-        $endDateStr = $subUnit->monitor_end_date_field_id
-            ? ($formData[(string) $subUnit->monitor_end_date_field_id] ?? $dateStr ?? now()->format('Y-m-d'))
-            : $dateStr;
-
-        $startFieldVal = $formData[(string) $subUnit->monitor_start_field_id] ?? now();
-        $endFieldVal = $formData[(string) $subUnit->monitor_end_field_id] ?? now()->addHour();
-
-        if ($dateStr) {
-            $startDT = Carbon::parse($dateStr.' '.Carbon::parse($startFieldVal)->format('H:i:s'));
-            $endDT = Carbon::parse(($endDateStr ?? $dateStr).' '.Carbon::parse($endFieldVal)->format('H:i:s'));
-        } else {
-            $startDT = Carbon::parse($startFieldVal);
-            $endDT = Carbon::parse($endFieldVal);
-        }
-
-        if ($dateStr && $endDateStr && Carbon::parse($endDateStr)->lt(Carbon::parse($dateStr))) {
-            $errField = $subUnit->monitor_end_date_field_id ?: $subUnit->monitor_date_field_id;
-            throw ValidationException::withMessages([
-                'form_data.'.$errField => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
-            ]);
-        }
-
-        if ($endDT->lte($startDT)) {
-            $errField = $subUnit->monitor_end_field_id ?: $subUnit->monitor_start_field_id;
-            throw ValidationException::withMessages([
-                'form_data.'.$errField => 'Waktu selesai harus lebih besar dari waktu mulai.',
-            ]);
-        }
-
-        if ($startDT->lt(now()->subMinutes(5))) {
-            $errField = $subUnit->monitor_date_field_id ?: $subUnit->monitor_start_field_id;
-            throw ValidationException::withMessages([
-                'form_data.'.$errField => 'Tanggal atau waktu mulai tidak boleh di masa lalu.',
-            ]);
-        }
-
-        $bentrok = RoomVehicleBooking::where('nama_aset', $assetName)
-            ->whereNotIn('status', ['reject', 'dibatalkan', 'selesai'])
-            ->where('tanggal_mulai', '<', $endDT)
-            ->where('tanggal_selesai', '>', $startDT)
-            ->exists();
-
-        if ($bentrok) {
-            throw ValidationException::withMessages([
-                'form_data.'.$subUnit->monitor_asset_field_id => 'Aset ini sudah dipesan pada jam tersebut.',
-            ]);
-        }
+        $bookingPayload = BookingService::resolveBookingForCreation(
+            $subUnit,
+            $formData,
+            lockForUpdate: true,
+        );
 
         RoomVehicleBooking::create([
             'ticket_id' => $ticket->id,
-            'tipe' => $subUnit->monitor_kategori ?? 'Lainnya',
-            'nama_aset' => $assetName,
-            'tanggal_mulai' => $startDT,
-            'tanggal_selesai' => $endDT,
+            'tipe' => $bookingPayload['tipe'],
+            'nama_aset' => $bookingPayload['asset_name'],
+            'tanggal_mulai' => $bookingPayload['start'],
+            'tanggal_selesai' => $bookingPayload['end'],
             'status' => 'open',
         ]);
     }

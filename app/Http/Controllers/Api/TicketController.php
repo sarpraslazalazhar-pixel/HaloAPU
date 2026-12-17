@@ -499,75 +499,14 @@ class TicketController extends Controller
             $window = TicketSlaSchedule::window(TicketSlaSchedule::inputs($subUnit, $apiFields, $formData));
             $formDeadline = TicketSlaSchedule::extensionDeadline(TicketSlaSchedule::extensionInput($subUnit, $apiFields, $formData));
 
-            // Check asset schedule conflict BEFORE creating ticket if monitored
-            $startDT = null;
-            $endDT = null;
-            $assetName = null;
+            // Check asset schedule & conflict BEFORE creating ticket/storing files if monitored
             if ($subUnit->is_monitored) {
-                $assetName = $formData[(string) $subUnit->monitor_asset_field_id] ?? 'Aset Tidak Diketahui';
-
-                $dateStr = $subUnit->monitor_date_field_id
-                    ? ($formData[(string) $subUnit->monitor_date_field_id] ?? now()->format('Y-m-d'))
-                    : null;
-
-                $endDateStr = $subUnit->monitor_end_date_field_id
-                    ? ($formData[(string) $subUnit->monitor_end_date_field_id] ?? $dateStr ?? now()->format('Y-m-d'))
-                    : $dateStr;
-
-                $startFieldVal = $formData[(string) $subUnit->monitor_start_field_id] ?? now();
-                $endFieldVal = $formData[(string) $subUnit->monitor_end_field_id] ?? now()->addHour();
-
-                try {
-                    if ($dateStr) {
-                        $startDT = Carbon::parse($dateStr.' '.Carbon::parse($startFieldVal)->format('H:i:s'));
-                        $endDT = Carbon::parse(($endDateStr ?? $dateStr).' '.Carbon::parse($endFieldVal)->format('H:i:s'));
-                    } else {
-                        $startDT = Carbon::parse($startFieldVal);
-                        $endDT = Carbon::parse($endFieldVal);
-                    }
-                } catch (\Throwable $e) {
-                    return response()->json([
-                        'message' => 'Format tanggal atau waktu peminjaman tidak valid.',
-                        'errors' => ['form_data' => ['Format tanggal atau waktu peminjaman tidak valid.']],
-                    ], 422);
-                }
-
-                if ($dateStr && $endDateStr && Carbon::parse($endDateStr)->lt(Carbon::parse($dateStr))) {
-                    $errField = $subUnit->monitor_end_date_field_id ?: $subUnit->monitor_date_field_id;
-                    return response()->json([
-                        'message' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
-                        'errors' => ['form_data.'.$errField => ['Tanggal selesai tidak boleh sebelum tanggal mulai.']],
-                    ], 422);
-                }
-
-                if ($endDT->lte($startDT)) {
-                    $errField = $subUnit->monitor_end_field_id ?: $subUnit->monitor_start_field_id;
-                    return response()->json([
-                        'message' => 'Waktu selesai harus lebih besar dari waktu mulai.',
-                        'errors' => ['form_data.'.$errField => ['Waktu selesai harus lebih besar dari waktu mulai.']],
-                    ], 422);
-                }
-
-                if ($startDT->lt(now()->subMinutes(5))) {
-                    $errField = $subUnit->monitor_date_field_id ?: $subUnit->monitor_start_field_id;
-                    return response()->json([
-                        'message' => 'Tanggal atau waktu mulai tidak boleh di masa lalu.',
-                        'errors' => ['form_data.'.$errField => ['Tanggal atau waktu mulai tidak boleh di masa lalu.']],
-                    ], 422);
-                }
-
-                // Cek bentrok
-                $bentrok = RoomVehicleBooking::where('nama_aset', $assetName)
-                    ->whereNotIn('status', ['reject', 'dibatalkan', 'solve', 'selesai'])
-                    ->where('tanggal_mulai', '<', $endDT)
-                    ->where('tanggal_selesai', '>', $startDT)
-                    ->exists();
-                if ($bentrok) {
-                    return response()->json([
-                        'message' => 'Gagal membuat tiket',
-                        'errors' => ['form_data.'.$subUnit->monitor_asset_field_id => ['Aset ini sudah dipesan pada jam tersebut.']],
-                    ], 422);
-                }
+                BookingService::resolveBookingForCreation(
+                    $subUnit,
+                    $formData,
+                    $apiFields,
+                    lockForUpdate: false,
+                );
             }
 
             $slaCalculator = new SlaCalculator;
@@ -579,14 +518,12 @@ class TicketController extends Controller
                 $user,
                 $validated,
                 $subUnit,
+                $apiFields,
                 $formData,
                 $isWorkingHours,
                 $initialStatus,
                 $slaCalculator,
-                $window, $formDeadline,
-                $startDT,
-                $endDT,
-                $assetName
+                $window, $formDeadline
             ) {
                 $ticket = new Ticket;
 
@@ -655,13 +592,20 @@ class TicketController extends Controller
                 $slaCalculator->createTracking($ticket, $window, $formDeadline);
 
                 // Integrasi Live Monitor (Booking Aset Generik)
-                if ($subUnit && $subUnit->is_monitored && $startDT && $endDT) {
+                if ($subUnit && $subUnit->is_monitored) {
+                    $bookingPayload = BookingService::resolveBookingForCreation(
+                        $subUnit,
+                        $formData,
+                        $apiFields,
+                        lockForUpdate: true,
+                    );
+
                     RoomVehicleBooking::create([
                         'ticket_id' => $ticket->id,
-                        'tipe' => $subUnit->monitor_kategori ?? 'Lainnya',
-                        'nama_aset' => $assetName ?? 'Aset Tidak Diketahui',
-                        'tanggal_mulai' => $startDT,
-                        'tanggal_selesai' => $endDT,
+                        'tipe' => $bookingPayload['tipe'],
+                        'nama_aset' => $bookingPayload['asset_name'],
+                        'tanggal_mulai' => $bookingPayload['start'],
+                        'tanggal_selesai' => $bookingPayload['end'],
                         'status' => 'open',
                     ]);
                 }

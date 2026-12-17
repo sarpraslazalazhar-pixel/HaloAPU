@@ -13,6 +13,9 @@ Untuk rilis fitur besar atau perubahan lintas modul:
 
 ---
 
+## [2026-12-17] Perbaikan Tampilan & Validasi Reservasi Kendaraan/Ruangan Berhari-Hari
+- [Live Monitor & Booking (`MOD-05`)](modules/05-live-monitor-booking-dan-peminjaman-alat.md): mengekspansi booking lintas hari ke setiap tanggal aktif pada kalender Web (`/monitor`, `/admin/monitor`, `MonitorCalendar.tsx`) dan Mobile API (`GET /api/monitor/calendar`) melalui `BookingService::expandBookingsByDate()`, menyatukan validasi pembuatan booking pada Web Wizard, Admin/Bulk, dan Mobile API lewat `BookingService::resolveBookingForCreation()` dengan fallback `resolveEndDateFieldId()` serta pembaruan SLA `TicketSlaSchedule`, dan memperbarui tampilan jadwal reservasi, mini-bar slot harian, deteksi bentrok multi-hari, serta invalidasi cache monitor pada aplikasi Mobile Flutter.
+
 ## [2026-12-16] Perbaikan Fallback Pembacaan Lampiran Tiket & Chat Legacy
 - [Tiketing (`MOD-02`)](modules/02-tiketing-dan-siklus-hidup.md), [Chat & Notifikasi (`MOD-06`)](modules/06-chat-dan-notifikasi.md), dan [Panduan Deploy cPanel](deploy-cpanel.md): menambahkan *read-only fallback* terotorisasi di `DocumentContentService` (`findAttachmentDiskAndPath()`, `downloadAttachment()`, serta pembaruan `resolveAttachmentPath()` dan `streamInlineOrDownload()`) yang memprioritaskan disk privat `attachments` lalu fallback ke disk `public` khusus prefix lampiran legacy (`ticket-attachments/`, `chat_attachments/`, `chat-attachments/`), dan menerapkannya pada endpoint unduhan/view/pratinjau tiket, chat Web/Mobile API, HaloAPU AI, dan SPARC agar lampiran lama tetap terbaca sebelum maupun sesudah `php artisan attachments:privatize` sambil mempertahankan blokir URL publik `/storage/`.
 

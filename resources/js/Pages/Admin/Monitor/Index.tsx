@@ -2,6 +2,7 @@ import React from 'react';
 import { Head } from '@inertiajs/react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import MonitorGrid from '@/Components/MonitorGrid';
+import type { CalendarDay } from '@/Components/MonitorCalendar';
 import MonitorAlat, { AlatPinjamItem, KetersediaanAlatItem } from '@/Components/MonitorAlat';
 
 interface AssetData {
@@ -18,20 +19,6 @@ interface AssetData {
   user_confirmation_label?: string | null;
   user_confirmation_note?: string | null;
   ticket_url?: string | null;
-}
-
-interface CalendarDay {
- date: string;
- tanggal: string;
- bookings: {
- nama_aset: string;
- tipe: string;
- jam_mulai: string;
- jam_selesai: string;
-  user: string;
-  status: string;
-  ticket_url?: string | null;
- }[];
 }
 
 interface AdminMonitorProps {

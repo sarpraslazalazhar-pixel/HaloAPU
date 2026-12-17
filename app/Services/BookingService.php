@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Admin;
+use App\Models\FormField;
 use App\Models\RoomVehicleBooking;
 use App\Models\SubUnit;
 use App\Models\Ticket;
@@ -487,16 +488,76 @@ class BookingService
     }
 
     /**
+     * Selesaikan field ID tanggal selesai booking: prioritaskan mapping eksplisit
+     * (`monitor_end_date_field_id`), dengan fallback deteksi field `tanggal`
+     * berlabel akhir/selesai/kembali jika layanan belum memetakannya.
+     *
+     * @param  iterable<int|string, FormField>|null  $formFields
+     * @param  array<string, mixed>  $formData
+     */
+    public static function resolveEndDateFieldId(
+        SubUnit $subUnit,
+        ?iterable $formFields = null,
+        array $formData = [],
+    ): ?string {
+        $explicit = self::normalizeFieldId($subUnit->monitor_end_date_field_id);
+        if ($explicit !== null) {
+            return $explicit;
+        }
+
+        $dateFieldId = self::normalizeFieldId($subUnit->monitor_date_field_id);
+        if ($dateFieldId === null) {
+            return null;
+        }
+
+        $fields = self::resolveSubUnitFormFields($subUnit, $formFields);
+        $endKeywords = ['selesai', 'kembali', 'akhir', 'sampai', 'end', 'pulang'];
+        $firstCandidate = null;
+
+        foreach ($fields as $field) {
+            if (! $field instanceof FormField || $field->tipe_field !== 'tanggal') {
+                continue;
+            }
+
+            $fieldId = (string) $field->id;
+            if ($fieldId === $dateFieldId) {
+                continue;
+            }
+
+            $label = strtolower(trim((string) $field->label));
+            $matches = false;
+            foreach ($endKeywords as $keyword) {
+                if (str_contains($label, $keyword)) {
+                    $matches = true;
+                    break;
+                }
+            }
+            if (! $matches) {
+                continue;
+            }
+
+            $firstCandidate ??= $fieldId;
+
+            if ($formData === [] || FormFieldDateValidator::isFieldVisible($field, $formData)) {
+                return $fieldId;
+            }
+        }
+
+        return $firstCandidate;
+    }
+
+    /**
      * Daftar ID field formulir termonitor milik sub-unit (aset & jadwal).
      *
+     * @param  iterable<int|string, FormField>|null  $formFields
      * @return array<int, string>
      */
-    public static function monitoredFieldIds(SubUnit $subUnit): array
+    public static function monitoredFieldIds(SubUnit $subUnit, ?iterable $formFields = null): array
     {
         return self::uniqueFieldIds([
             $subUnit->monitor_asset_field_id,
             $subUnit->monitor_date_field_id,
-            $subUnit->monitor_end_date_field_id,
+            self::resolveEndDateFieldId($subUnit, $formFields),
             $subUnit->monitor_start_field_id,
             $subUnit->monitor_end_field_id,
         ]);
@@ -505,13 +566,14 @@ class BookingService
     /**
      * Daftar ID field formulir jadwal (tanggal & jam) milik sub-unit termonitor.
      *
+     * @param  iterable<int|string, FormField>|null  $formFields
      * @return array<int, string>
      */
-    public static function scheduleFieldIds(SubUnit $subUnit): array
+    public static function scheduleFieldIds(SubUnit $subUnit, ?iterable $formFields = null): array
     {
         return self::uniqueFieldIds([
             $subUnit->monitor_date_field_id,
-            $subUnit->monitor_end_date_field_id,
+            self::resolveEndDateFieldId($subUnit, $formFields),
             $subUnit->monitor_start_field_id,
             $subUnit->monitor_end_field_id,
         ]);
@@ -588,6 +650,7 @@ class BookingService
      * Hitung rentang waktu booking (tanggal_mulai, tanggal_selesai) dari form_data.
      *
      * @param  array<string, mixed>  $formData
+     * @param  iterable<int|string, FormField>|null  $formFields
      * @return array{start: Carbon, end: Carbon}
      *
      * @throws ValidationException
@@ -597,12 +660,21 @@ class BookingService
         array $formData,
         ?Carbon $fallbackStart = null,
         ?Carbon $fallbackEnd = null,
+        ?iterable $formFields = null,
     ): array {
         $timezone = (string) config('app.timezone', 'Asia/Jakarta');
         $tz = new DateTimeZone($timezone);
 
+        $fields = self::resolveSubUnitFormFields($subUnit, $formFields);
+        $fieldsById = [];
+        foreach ($fields as $field) {
+            if ($field instanceof FormField) {
+                $fieldsById[(string) $field->id] = $field;
+            }
+        }
+
         $dateFieldId = self::normalizeFieldId($subUnit->monitor_date_field_id);
-        $endDateFieldId = self::normalizeFieldId($subUnit->monitor_end_date_field_id);
+        $endDateFieldId = self::resolveEndDateFieldId($subUnit, $fields, $formData);
         $startFieldId = self::normalizeFieldId($subUnit->monitor_start_field_id);
         $endFieldId = self::normalizeFieldId($subUnit->monitor_end_field_id);
 
@@ -623,21 +695,27 @@ class BookingService
 
             $endDateStr = $startDateStr;
             if ($endDateFieldId !== null) {
-                $rawEndDate = $formData[$endDateFieldId] ?? null;
-                if ($rawEndDate !== null && ! is_scalar($rawEndDate)) {
-                    throw ValidationException::withMessages([
-                        'form_data.'.$endDateFieldId => 'Format tanggal selesai peminjaman tidak valid.',
-                    ]);
-                }
+                $endDateField = $fieldsById[$endDateFieldId] ?? null;
+                $endDateVisible = $endDateField === null
+                    || FormFieldDateValidator::isFieldVisible($endDateField, $formData);
 
-                if (self::isFilledScalar($rawEndDate)) {
-                    $normalizedEnd = FormFieldDateValidator::normalizeDateValue((string) $rawEndDate);
-                    if ($normalizedEnd === null) {
+                if ($endDateVisible) {
+                    $rawEndDate = $formData[$endDateFieldId] ?? null;
+                    if ($rawEndDate !== null && ! is_scalar($rawEndDate)) {
                         throw ValidationException::withMessages([
                             'form_data.'.$endDateFieldId => 'Format tanggal selesai peminjaman tidak valid.',
                         ]);
                     }
-                    $endDateStr = $normalizedEnd;
+
+                    if (self::isFilledScalar($rawEndDate)) {
+                        $normalizedEnd = FormFieldDateValidator::normalizeDateValue((string) $rawEndDate);
+                        if ($normalizedEnd === null) {
+                            throw ValidationException::withMessages([
+                                'form_data.'.$endDateFieldId => 'Format tanggal selesai peminjaman tidak valid.',
+                            ]);
+                        }
+                        $endDateStr = $normalizedEnd;
+                    }
                 }
             }
 
@@ -709,6 +787,199 @@ class BookingService
             'start' => $startDT,
             'end' => $endDT,
         ];
+    }
+
+    /**
+     * Resolusi & validasi lengkap (termasuk anti-lampau dan cek bentrok) untuk
+     * pembuatan booking baru pada semua jalur (Web Wizard, Admin, Bulk, dan Mobile API).
+     *
+     * @param  array<string, mixed>  $formData
+     * @param  iterable<int|string, FormField>|null  $formFields
+     * @return array{asset_name: string, tipe: string, start: Carbon, end: Carbon}
+     *
+     * @throws ValidationException
+     */
+    public static function resolveBookingForCreation(
+        SubUnit $subUnit,
+        array $formData,
+        ?iterable $formFields = null,
+        ?Carbon $now = null,
+        bool $lockForUpdate = true,
+    ): array {
+        $timezone = (string) config('app.timezone', 'Asia/Jakarta');
+        $tz = new DateTimeZone($timezone);
+        $currentNow = ($now ? $now->copy() : Carbon::now($tz))->timezone($tz);
+
+        $fields = self::resolveSubUnitFormFields($subUnit, $formFields);
+        $assetFieldId = self::normalizeFieldId($subUnit->monitor_asset_field_id);
+        $dateFieldId = self::normalizeFieldId($subUnit->monitor_date_field_id);
+        $startFieldId = self::normalizeFieldId($subUnit->monitor_start_field_id);
+        $endFieldId = self::normalizeFieldId($subUnit->monitor_end_field_id);
+
+        $assetName = self::resolveAssetName(
+            $subUnit,
+            $formData,
+            'Aset Tidak Diketahui',
+            requireConfiguredField: $assetFieldId !== null,
+        );
+
+        $useDateTimeFallback = $dateFieldId === null && ($startFieldId === null || $endFieldId === null);
+        $resolved = self::resolveScheduleFromFormData(
+            $subUnit,
+            $formData,
+            $useDateTimeFallback ? $currentNow->copy() : null,
+            $useDateTimeFallback ? $currentNow->copy()->addHour() : null,
+            $fields,
+        );
+
+        $startDT = $resolved['start'];
+        $endDT = $resolved['end'];
+
+        $isDateOnlySchedule = $dateFieldId !== null && $startFieldId === null;
+        $isPastStart = $isDateOnlySchedule
+            ? $startDT->copy()->startOfDay()->lt($currentNow->copy()->startOfDay())
+            : $startDT->lt($currentNow->copy()->subMinutes(5));
+
+        if ($isPastStart) {
+            $errField = $dateFieldId ?? $startFieldId;
+            $errKey = $errField !== null ? 'form_data.'.$errField : 'form_data';
+            throw ValidationException::withMessages([
+                $errKey => 'Tanggal atau waktu mulai tidak boleh di masa lalu.',
+            ]);
+        }
+
+        if (self::hasConflict($assetName, $startDT, $endDT, null, lockForUpdate: $lockForUpdate)) {
+            $errKey = $assetFieldId !== null ? 'form_data.'.$assetFieldId : 'form_data';
+            throw ValidationException::withMessages([
+                $errKey => 'Aset ini sudah dipesan pada jam tersebut.',
+            ]);
+        }
+
+        $tipe = filled($subUnit->monitor_kategori)
+            ? trim((string) $subUnit->monitor_kategori)
+            : 'Lainnya';
+
+        return [
+            'asset_name' => $assetName,
+            'tipe' => $tipe,
+            'start' => $startDT,
+            'end' => $endDT,
+        ];
+    }
+
+    /**
+     * Ekspansi daftar booking ke setiap tanggal aktif di dalam jendela kalender
+     * (`windowStart`..`windowEnd`) sehingga booking berhari-hari muncul pada setiap
+     * tanggalnya masing-masing (hari ke-1 s/d hari terakhir).
+     *
+     * @param  Collection<int, RoomVehicleBooking>  $bookings
+     * @return Collection<string, Collection<int, array<string, mixed>>>
+     */
+    public static function expandBookingsByDate(
+        Collection $bookings,
+        Carbon $windowStart,
+        Carbon $windowEnd,
+        ?string $timezone = null,
+    ): Collection {
+        $tz = new DateTimeZone($timezone ?? (string) config('app.timezone', 'Asia/Jakarta'));
+        $windowStartDay = $windowStart->copy()->timezone($tz)->startOfDay();
+        $windowEndDay = $windowEnd->copy()->timezone($tz)->startOfDay();
+
+        /** @var array<string, array<int, array<string, mixed>>> $buckets */
+        $buckets = [];
+
+        foreach ($bookings as $booking) {
+            if (! $booking->tanggal_mulai || ! $booking->tanggal_selesai) {
+                continue;
+            }
+
+            $start = Carbon::parse($booking->tanggal_mulai)->timezone($tz);
+            $end = Carbon::parse($booking->tanggal_selesai)->timezone($tz);
+            if ($end->lt($start)) {
+                $end = $start->copy();
+            }
+
+            $firstDay = $start->copy()->startOfDay();
+            $endsAtMidnight = $end->gt($start) && $end->format('H:i:s') === '00:00:00';
+            $lastDay = $endsAtMidnight
+                ? $end->copy()->subSecond()->startOfDay()
+                : $end->copy()->startOfDay();
+
+            $totalDays = (int) $firstDay->diffInDays($lastDay) + 1;
+            $isMultiDay = $totalDays > 1;
+            $rentangLengkap = $isMultiDay
+                ? $start->format('d M H:i').' - '.$end->format('d M H:i')
+                : $start->format('H:i').' - '.$end->format('H:i');
+
+            $cursor = ($firstDay->gt($windowStartDay) ? $firstDay : $windowStartDay)->copy();
+            $limit = ($lastDay->lt($windowEndDay) ? $lastDay : $windowEndDay)->copy();
+            if ($cursor->gt($limit)) {
+                continue;
+            }
+
+            while ($cursor->lte($limit)) {
+                $dateKey = $cursor->format('Y-m-d');
+                $dayIndex = (int) $firstDay->diffInDays($cursor) + 1;
+                $isFirstDay = $cursor->isSameDay($firstDay);
+                $isLastDay = $cursor->isSameDay($lastDay);
+
+                $dayStart = $isFirstDay ? $start->format('H:i') : '00:00';
+                if (! $isLastDay) {
+                    $dayEnd = '23:59';
+                } elseif ($endsAtMidnight) {
+                    $dayEnd = '23:59';
+                } else {
+                    $dayEnd = $end->format('H:i');
+                }
+
+                $isFullDay = $isMultiDay && $dayStart === '00:00' && $dayEnd === '23:59';
+                $waktuHariIni = $isFullDay ? 'Sepanjang hari' : "{$dayStart} - {$dayEnd}";
+
+                $buckets[$dateKey][] = [
+                    'booking' => $booking,
+                    'date' => $dateKey,
+                    'is_multi_day' => $isMultiDay,
+                    'day_index' => $dayIndex,
+                    'total_days' => $totalDays,
+                    'day_start_time' => $dayStart,
+                    'day_end_time' => $dayEnd,
+                    'is_full_day' => $isFullDay,
+                    'waktu_hari_ini' => $waktuHariIni,
+                    'rentang_lengkap' => $rentangLengkap,
+                    '_sort_start_ts' => $start->getTimestamp(),
+                ];
+
+                $cursor->addDay();
+            }
+        }
+
+        ksort($buckets);
+
+        $result = [];
+        foreach ($buckets as $dateKey => $entries) {
+            usort($entries, static function (array $a, array $b): int {
+                $cmpTime = strcmp((string) $a['day_start_time'], (string) $b['day_start_time']);
+                if ($cmpTime !== 0) {
+                    return $cmpTime;
+                }
+
+                $cmpTs = ($a['_sort_start_ts'] <=> $b['_sort_start_ts']);
+                if ($cmpTs !== 0) {
+                    return $cmpTs;
+                }
+
+                return ((int) $a['booking']->id) <=> ((int) $b['booking']->id);
+            });
+
+            foreach ($entries as &$entry) {
+                unset($entry['_sort_start_ts']);
+            }
+            unset($entry);
+
+            $result[$dateKey] = collect($entries);
+        }
+
+        return collect($result);
     }
 
     /**
@@ -837,6 +1108,27 @@ class BookingService
         }
 
         return array_values(array_unique($ids));
+    }
+
+    /**
+     * @param  iterable<int|string, FormField>|null  $formFields
+     * @return Collection<int, FormField>
+     */
+    private static function resolveSubUnitFormFields(SubUnit $subUnit, ?iterable $formFields = null): Collection
+    {
+        if ($formFields !== null) {
+            return collect($formFields)->filter(static fn ($f): bool => $f instanceof FormField)->values();
+        }
+
+        if ($subUnit->relationLoaded('formFields')) {
+            return $subUnit->formFields;
+        }
+
+        if ($subUnit->exists) {
+            return $subUnit->formFields()->orderBy('urutan')->orderBy('id')->get();
+        }
+
+        return collect();
     }
 
     private static function normalizeFieldId(mixed $id): ?string

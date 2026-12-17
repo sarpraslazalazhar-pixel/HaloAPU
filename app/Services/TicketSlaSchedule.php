@@ -24,19 +24,21 @@ class TicketSlaSchedule
 
         $startTime = $endTime = null;
         if ($subUnit->is_monitored) {
+            $resolvedEndDateId = BookingService::resolveEndDateFieldId($subUnit, $fields, $formData);
+
             if ($subUnit->monitor_date_field_id) {
                 $start = $mapped($subUnit->monitor_date_field_id, 'tanggal');
-                $end = $mapped($subUnit->monitor_end_date_field_id, 'tanggal');
+                $end = $mapped($resolvedEndDateId, 'tanggal');
                 $startTime = $mapped($subUnit->monitor_start_field_id, 'waktu');
                 $endTime = $mapped($subUnit->monitor_end_field_id, 'waktu');
 
-                if ($start && ! $subUnit->monitor_end_date_field_id && $startTime && $endTime) {
+                if ($start && (! $end || ! self::filled($end)) && $startTime && $endTime) {
                     $end = $start;
                     if (! self::filled($startTime) || ! self::filled($endTime)) {
                         $end['value'] = null;
                     }
                 }
-            } elseif (! $subUnit->monitor_end_date_field_id) {
+            } elseif ($resolvedEndDateId === null) {
                 $start = $mapped($subUnit->monitor_start_field_id, 'datetime');
                 $end = $mapped($subUnit->monitor_end_field_id, 'datetime');
             }

@@ -215,4 +215,104 @@ class MonitorTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_multi_day_vehicle_and_room_bookings_appear_on_every_active_day_in_web_and_api_calendar(): void
+    {
+        $now = Carbon::create(2026, 12, 17, 9, 0, 0, 'Asia/Jakarta');
+        Carbon::setTestNow($now);
+
+        // 1. Booking kendaraan 4 hari (17 Des 08:00 s/d 20 Des 17:00)
+        RoomVehicleBooking::create([
+            'ticket_id' => $this->ticket->id,
+            'tipe' => 'Kendaraan',
+            'nama_aset' => 'Innova Putih',
+            'tanggal_mulai' => Carbon::create(2026, 12, 17, 8, 0, 0, 'Asia/Jakarta'),
+            'tanggal_selesai' => Carbon::create(2026, 12, 20, 17, 0, 0, 'Asia/Jakarta'),
+            'status' => 'on_proses',
+        ]);
+
+        // 2. Booking ruangan yang mulai kemarin dan berakhir besok (16 Des 09:00 s/d 18 Des 15:00)
+        RoomVehicleBooking::create([
+            'ticket_id' => $this->ticket->id,
+            'tipe' => 'Ruangan',
+            'nama_aset' => 'Aula Nurhayati RGI',
+            'tanggal_mulai' => Carbon::create(2026, 12, 16, 9, 0, 0, 'Asia/Jakarta'),
+            'tanggal_selesai' => Carbon::create(2026, 12, 18, 15, 0, 0, 'Asia/Jakarta'),
+            'status' => 'open',
+        ]);
+
+        // 3. Booking yang berakhir tepat pukul 00:00:00 tidak boleh bocor ke hari kosong berikutnya
+        RoomVehicleBooking::create([
+            'ticket_id' => $this->ticket->id,
+            'tipe' => 'Kendaraan',
+            'nama_aset' => 'APV',
+            'tanggal_mulai' => Carbon::create(2026, 12, 21, 10, 0, 0, 'Asia/Jakarta'),
+            'tanggal_selesai' => Carbon::create(2026, 12, 22, 0, 0, 0, 'Asia/Jakarta'),
+            'status' => 'on_proses',
+        ]);
+
+        // Cek Web Calendar (/monitor)
+        $webResponse = $this->actingAs($this->user)->get('/monitor')->assertOk();
+        $webCalendar = collect($webResponse->original->getData()['page']['props']['calendarData'])->keyBy('date');
+
+        $this->assertFalse($webCalendar->has('2026-12-16'));
+        foreach (['2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'] as $index => $date) {
+            $this->assertTrue($webCalendar->has($date), "Web calendar missing date {$date}");
+            $innova = collect($webCalendar[$date]['bookings'])->firstWhere('nama_aset', 'Innova Putih');
+            $this->assertNotNull($innova, "Innova Putih missing on web calendar date {$date}");
+            $this->assertTrue($innova['is_multi_day']);
+            $this->assertSame($index + 1, $innova['day_index']);
+            $this->assertSame(4, $innova['total_days']);
+        }
+
+        $innovaDay2Web = collect($webCalendar['2026-12-18']['bookings'])->firstWhere('nama_aset', 'Innova Putih');
+        $this->assertSame('Sepanjang hari', $innovaDay2Web['waktu_hari_ini']);
+        $this->assertTrue($innovaDay2Web['is_full_day']);
+
+        $aulaDay2Web = collect($webCalendar['2026-12-17']['bookings'])->firstWhere('nama_aset', 'Aula Nurhayati RGI');
+        $this->assertNotNull($aulaDay2Web);
+        $this->assertSame(2, $aulaDay2Web['day_index']);
+        $this->assertSame(3, $aulaDay2Web['total_days']);
+        $this->assertSame('Sepanjang hari', $aulaDay2Web['waktu_hari_ini']);
+
+        $aulaDay3Web = collect($webCalendar['2026-12-18']['bookings'])->firstWhere('nama_aset', 'Aula Nurhayati RGI');
+        $this->assertNotNull($aulaDay3Web);
+        $this->assertSame('00:00 - 15:00', $aulaDay3Web['waktu_hari_ini']);
+
+        $this->assertTrue($webCalendar->has('2026-12-21'));
+        $this->assertFalse($webCalendar->has('2026-12-22'));
+
+        // Cek Mobile API Calendar (/api/monitor/calendar)
+        Sanctum::actingAs($this->user, ['*']);
+        $apiResponse = $this->getJson('/api/monitor/calendar')->assertOk();
+        $apiCalendar = collect($apiResponse->json('data'))->keyBy('date');
+
+        $this->assertFalse($apiCalendar->has('2026-12-16'));
+        foreach (['2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'] as $index => $date) {
+            $this->assertTrue($apiCalendar->has($date), "API calendar missing date {$date}");
+            $innova = collect($apiCalendar[$date]['bookings'])->firstWhere('nama_aset', 'Innova Putih');
+            $this->assertNotNull($innova, "Innova Putih missing on API calendar date {$date}");
+            $this->assertTrue($innova['is_multi_day']);
+            $this->assertSame($index + 1, $innova['day_index']);
+            $this->assertSame(4, $innova['total_days']);
+            $this->assertSame('17 Dec 08:00 - 20 Dec 17:00', $innova['waktu']);
+        }
+
+        $apiInnovaDay1 = collect($apiCalendar['2026-12-17']['bookings'])->firstWhere('nama_aset', 'Innova Putih');
+        $apiInnovaDay2 = collect($apiCalendar['2026-12-18']['bookings'])->firstWhere('nama_aset', 'Innova Putih');
+        $apiInnovaDay4 = collect($apiCalendar['2026-12-20']['bookings'])->firstWhere('nama_aset', 'Innova Putih');
+        $this->assertSame('08:00 - 23:59', $apiInnovaDay1['waktu_hari_ini']);
+        $this->assertSame('Sepanjang hari', $apiInnovaDay2['waktu_hari_ini']);
+        $this->assertSame('00:00 - 17:00', $apiInnovaDay4['waktu_hari_ini']);
+
+        // Ruangan yang dimulai kemarin juga tampil di Mobile API hari ini dan besok
+        $this->assertNotNull(collect($apiCalendar['2026-12-17']['bookings'])->firstWhere('nama_aset', 'Aula Nurhayati RGI'));
+        $this->assertNotNull(collect($apiCalendar['2026-12-18']['bookings'])->firstWhere('nama_aset', 'Aula Nurhayati RGI'));
+
+        // Midnight end tidak bocor ke 2026-12-22
+        $this->assertTrue($apiCalendar->has('2026-12-21'));
+        $this->assertFalse($apiCalendar->has('2026-12-22'));
+
+        Carbon::setTestNow();
+    }
 }

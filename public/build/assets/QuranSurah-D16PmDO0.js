@@ -1,1 +1,0 @@
-import"./rolldown-runtime-DAXXjFlN.js";import{$r as e,ci as t}from"./vendor-react-ColFjMs9.js";import{t as n}from"./AdminLayout-DhRf5GEd.js";import{t as r}from"./QuranSurahView-C-IVoe5o.js";t();var i=e();function a({nomor:e}){return(0,i.jsx)(n,{title:`Baca Al-Qur'an`,children:(0,i.jsx)(r,{basePath:`/admin/ibadah`,nomor:e})})}export{a as default};

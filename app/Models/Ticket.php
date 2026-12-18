@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Events\TicketListUpdated;
+use App\Services\TicketChatBridgeService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -87,6 +89,73 @@ class Ticket extends Model
             }
         });
 
+        static::created(function (self $ticket) {
+            $ticket->broadcastListUpdated('created');
+        });
+
+        static::updated(function (self $ticket) {
+            if ($ticket->wasChanged([
+                'status',
+                'assigned_admin_id',
+                'priority',
+                'assignment_queued_at',
+                'diserahkan_at',
+                'pengembalian_diajukan_at',
+                'dikembalikan_at',
+                'penerima_alat_user_id',
+                'unit_id',
+                'sub_unit_id',
+                'is_result_accepted',
+                'revision_count',
+            ])) {
+                $originalRecipientId = $ticket->wasChanged('penerima_alat_user_id')
+                    ? $ticket->getOriginal('penerima_alat_user_id')
+                    : null;
+
+                $ticket->broadcastListUpdated('updated', $originalRecipientId ? [(int) $originalRecipientId] : []);
+            }
+        });
+
+    }
+
+    /**
+     * Broadcast a lightweight list-refresh signal to admins and affected users.
+     *
+     * @param  array<int, int>  $extraUserIds
+     */
+    public function broadcastListUpdated(string $reason = 'updated', array $extraUserIds = []): void
+    {
+        if (TicketChatBridgeService::shouldSkipBroadcast()) {
+            return;
+        }
+
+        $userId = $this->user_id ? (int) $this->user_id : null;
+        $recipientUserId = $this->penerima_alat_user_id ? (int) $this->penerima_alat_user_id : null;
+        $createdByAdminId = $this->created_by_admin_id ? (int) $this->created_by_admin_id : null;
+
+        TicketChatBridgeService::afterCommit(static function () use (
+            $reason,
+            $extraUserIds,
+            $userId,
+            $recipientUserId,
+            $createdByAdminId
+        ): void {
+            $creatorMatchedUserIds = [];
+            if ($createdByAdminId !== null) {
+                $creatorAdmin = Admin::find($createdByAdminId);
+                if ($creatorAdmin) {
+                    $creatorMatchedUserIds = self::matchedUserIdsForAdmin($creatorAdmin);
+                }
+            }
+
+            $userIds = array_values(array_filter(array_unique(array_merge(
+                $extraUserIds,
+                array_filter([$userId, $recipientUserId]),
+                $creatorMatchedUserIds,
+            )), static fn ($id): bool => is_int($id) && $id > 0));
+
+            broadcast(new TicketListUpdated($reason, $userIds));
+        });
     }
 
     protected $fillable = [

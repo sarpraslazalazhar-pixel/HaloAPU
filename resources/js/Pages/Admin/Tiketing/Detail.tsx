@@ -10,9 +10,14 @@ import { TicketAttachmentList, type Attachment } from '@/Components/TicketAttach
 import { formatDateId, formatTicketId, normalizePriorityLabel } from '@/lib/utils';
 import { type TicketLogEntry } from '@/lib/realtime';
 import { useTicketRealtime } from '@/hooks/useTicketRealtime';
-import type { BookingSummary, EquipmentLoanSummary, FormField, TicketAdminActor } from '@/types';
-import { AttachmentViewer } from '@/Components/AttachmentViewer';
-import { FileText, ArrowLeft, Timer, AlertTriangle, PauseCircle, Play, CheckCircle2, XCircle, Shield, Eye, Clock, Edit2, Paperclip, Info, MessageSquare, UserCheck } from 'lucide-react';
+import type { BookingSummary, EquipmentLoanSummary, FormField, FormFieldValue, TicketAdminActor } from '@/types';
+import { FileText, ArrowLeft, Timer, AlertTriangle, PauseCircle, Play, CheckCircle2, XCircle, Shield, Clock, Edit2, Paperclip, Info, MessageSquare, UserCheck, Maximize2 } from 'lucide-react';
+import {
+  SubmissionDataReaderDialog,
+  renderSubmissionFieldValue,
+  shouldIgnoreSubmissionClick,
+} from '@/Components/SubmissionDataReaderDialog';
+import { navigateBackFromTicketDetail } from '@/lib/ticketReturnNavigation';
 import EditTicketFormDialog from '@/Components/EditTicketFormDialog';
 import { TicketEditHistory, type EditHistoryEntry } from '@/Components/TicketEditHistory';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/Components/ui/tabs';
@@ -51,7 +56,7 @@ interface TicketDetailData {
   diterima_kembali_oleh_admin?: TicketAdminActor | null;
   kondisi_kembali?: string | null;
   catatan_kembali?: string | null;
-  form_data?: Record<string, string | number | boolean | null | undefined>;
+  form_data?: Record<string, FormFieldValue>;
   user?: { id?: number; username?: string; name?: string; email?: string; no_wa?: string } | null;
   created_by_admin?: { id?: number; username?: string; name?: string; email?: string; no_wa?: string } | null;
   assigned_admin?: { id?: number; username?: string; name?: string } | null;
@@ -121,6 +126,8 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
   const resolutionNotStarted = resolutionStartsAt && slaNow < Date.parse(resolutionStartsAt);
 
   const [editFormOpen, setEditFormOpen] = useState(false);
+  const [readerOpen, setReaderOpen] = useState(false);
+  const [readerFieldId, setReaderFieldId] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCancelBookingConfirm, setShowCancelBookingConfirm] = useState(false);
   const [showFinishBookingConfirm, setShowFinishBookingConfirm] = useState(false);
@@ -138,11 +145,12 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
     && ['solve', 'selesai'].includes(String(ticket.status || '').toLowerCase());
 
   const handleBack = () => {
-    if (typeof window !== 'undefined' && window.history.length > 1) {
-      window.history.back();
-    } else {
-      router.visit(route('admin.tiket.index'));
-    }
+    navigateBackFromTicketDetail('admin', route('admin.tiket.index'));
+  };
+
+  const openSubmissionReader = (fieldId: number | null = null) => {
+    setReaderFieldId(fieldId);
+    setReaderOpen(true);
   };
 
   const [tab, setTab] = useState(canManage ? 'chat' : 'informasi');
@@ -395,60 +403,14 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
     }
   };
 
- const renderFormValue = (field: any) => {
-   if (field.tipe_field === 'upload_gambar' || field.tipe_field === 'upload_file') {
-     const fieldAttachments = ticket.attachments?.filter((a: any) => a.field_id == field.id);
-
-     return fieldAttachments && fieldAttachments.length > 0 ? (
-       <div className="flex flex-col gap-2 mt-1">
-         {fieldAttachments.map((attachment: any) => (
-           <AttachmentViewer key={attachment.id} attachment={attachment} viewRoute="admin.tiket.view" downloadRoute="admin.tiket.download" previewRoute="admin.tiket.preview">
-             <button type="button" className="text-blue-600 hover:underline flex items-center gap-1 text-sm text-left">
-               <Eye className="w-4 h-4 flex-shrink-0" /> <span className="truncate">{attachment.original_name}</span>
-             </button>
-           </AttachmentViewer>
-         ))}
-       </div>
-     ) : '-';
-   }
-
-   const value = ticket.form_data?.[field.id];
-
-   if (value === undefined || value === null || value === '') return '-';
-
-   if (field.tipe_field === 'nominal_rp') {
-     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(value) || 0);
-   }
-
-   if (field.tipe_field === 'checkbox') return value ? 'Ya' : 'Tidak';
-
-   if (field.tipe_field === 'multi_pilih' && Array.isArray(value)) return value.join(', ');
-   
-   const stringValue = String(value);
-   const urlRegex = /(https?:\/\/[^\s]+)/g;
-
-   if (urlRegex.test(stringValue)) {
-     const parts = stringValue.split(urlRegex);
-
-     return (
-       <>
-         {parts.map((part, i) => {
-           if (part.match(/^https?:\/\//)) {
-             return (
-               <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline break-all">
-                 {part}
-               </a>
-             );
-           }
-
-           return <span key={i}>{part}</span>;
-         })}
-       </>
-     );
-   }
-   
-   return stringValue;
- };
+ const renderFormValue = (field: FormField) =>
+   renderSubmissionFieldValue(field, {
+     formData: ticket.form_data,
+     attachments: ticket.attachments,
+     viewRoute: 'admin.tiket.view',
+     downloadRoute: 'admin.tiket.download',
+     previewRoute: 'admin.tiket.preview',
+   });
 
  const renderOperatorAssignmentField = (optionalLabel: boolean) => (
    <div className="space-y-2">
@@ -513,28 +475,35 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Diedit Admin</span>
          )}
        </div>
-       {(showCsat || canEditForm || (canCancelTicket && isCreator)) && (
-         <div className="sm:ml-auto flex flex-wrap items-center gap-2">
-           {showCsat && (
-             <CsatDialog
-               ticketId={ticket.id}
-               storeUrl={route('admin.tiket.csat.store', ticket.id)}
-               existingRating={ticket.csat?.rating}
-               existingKomentar={ticket.csat?.komentar}
-             />
-           )}
-           {canEditForm && (
-             <Button variant="outline" size="sm" onClick={() => setEditFormOpen(true)}>
-               <Edit2 className="w-4 h-4 mr-1" /> Edit Formulir
-             </Button>
-           )}
-           {canCancelTicket && isCreator && (
-             <Button type="button" variant="destructive" size="sm" onClick={() => setShowCancelTicketConfirm(true)}>
-               <XCircle className="w-4 h-4 mr-1" /> Batalkan Tiket
-             </Button>
-           )}
-         </div>
-       )}
+       <div className="sm:ml-auto flex flex-wrap items-center gap-2">
+         <Button
+           type="button"
+           variant="outline"
+           size="sm"
+           onClick={() => openSubmissionReader(null)}
+           className="border-sky-200 bg-sky-50/70 text-sky-800 hover:bg-sky-100"
+         >
+           <Maximize2 className="w-3.5 h-3.5 mr-1.5" /> Baca Data Pengajuan
+         </Button>
+         {showCsat && (
+           <CsatDialog
+             ticketId={ticket.id}
+             storeUrl={route('admin.tiket.csat.store', ticket.id)}
+             existingRating={ticket.csat?.rating}
+             existingKomentar={ticket.csat?.komentar}
+           />
+         )}
+         {canEditForm && (
+           <Button variant="outline" size="sm" onClick={() => setEditFormOpen(true)}>
+             <Edit2 className="w-4 h-4 mr-1" /> Edit Formulir
+           </Button>
+         )}
+         {canCancelTicket && isCreator && (
+           <Button type="button" variant="destructive" size="sm" onClick={() => setShowCancelTicketConfirm(true)}>
+             <XCircle className="w-4 h-4 mr-1" /> Batalkan Tiket
+           </Button>
+         )}
+       </div>
      </div>
 
      {!canManage && (
@@ -614,8 +583,33 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
            {/* TAB 1: INFORMASI */}
            <TabsContent value="informasi" className="mt-0">
              <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-               <Card className="min-w-0 self-start overflow-visible xl:col-span-2">
-                 <CardHeader><CardTitle className="text-sm">Data Pengajuan</CardTitle></CardHeader>
+               <Card
+                 className="min-w-0 self-start overflow-visible xl:col-span-2 transition-colors hover:border-sky-300"
+                 onClick={(e) => {
+                   if (!shouldIgnoreSubmissionClick(e.target)) {
+                     openSubmissionReader(null);
+                   }
+                 }}
+               >
+                 <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+                   <div className="space-y-0.5">
+                     <CardTitle className="text-sm">Data Pengajuan</CardTitle>
+                     <p className="text-xs text-slate-400">Klik baris pengajuan untuk membaca lebih jelas</p>
+                   </div>
+                   <Button
+                     type="button"
+                     variant="outline"
+                     size="sm"
+                     onClick={(e) => {
+                       e.stopPropagation();
+                       openSubmissionReader(null);
+                     }}
+                     className="h-8 shrink-0 gap-1.5 text-xs"
+                   >
+                     <Maximize2 className="h-3.5 w-3.5" />
+                     Perbesar
+                   </Button>
+                 </CardHeader>
                  <CardContent className="space-y-4">
                    <div>
                      <h2 className="text-lg sm:text-xl font-semibold text-slate-900 break-words">
@@ -642,10 +636,32 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
                    ) : (
                      <dl className="divide-y divide-slate-100">
                        {formFields.map((field) => (
-                         <div key={field.id} className="grid grid-cols-1 sm:grid-cols-[minmax(0,16rem)_1fr] gap-1 sm:gap-6 py-3">
-                           <dt className="text-sm text-slate-500 break-words">{field.label}</dt>
-                           <dd className="min-w-0 text-base font-medium text-slate-900 break-words whitespace-pre-wrap [&_button>span.truncate]:overflow-visible [&_button>span.truncate]:whitespace-normal">
-                             {renderFormValue(field)}
+                         <div
+                           key={field.id}
+                           role="button"
+                           tabIndex={0}
+                           onClick={(e) => {
+                             e.stopPropagation();
+
+                             if (!shouldIgnoreSubmissionClick(e.target)) {
+                               openSubmissionReader(field.id);
+                             }
+                           }}
+                           onKeyDown={(e) => {
+                             if (e.key === 'Enter' || e.key === ' ') {
+                               e.preventDefault();
+                               e.stopPropagation();
+                               openSubmissionReader(field.id);
+                             }
+                           }}
+                           className="group -mx-2 grid cursor-pointer grid-cols-1 gap-1 rounded-lg px-2 py-3 transition-colors hover:bg-sky-50/60 focus-visible:outline-2 focus-visible:outline-sky-600 sm:grid-cols-[minmax(0,12rem)_1fr] sm:gap-6"
+                         >
+                           <dt className="flex items-start justify-between gap-2 text-sm text-slate-500 break-words">
+                             <span>{field.label}</span>
+                           </dt>
+                           <dd className="flex min-w-0 items-start justify-between gap-3 text-base font-medium text-slate-900 break-words whitespace-pre-wrap [&_button>span.truncate]:overflow-visible [&_button>span.truncate]:whitespace-normal">
+                             <div className="min-w-0 flex-1">{renderFormValue(field)}</div>
+                             <Maximize2 className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-300 opacity-0 transition-opacity group-hover:text-sky-600 group-hover:opacity-100" />
                            </dd>
                          </div>
                        ))}
@@ -1185,6 +1201,18 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
          formFields={formFields || []}
        />
      )}
+
+     <SubmissionDataReaderDialog
+       open={readerOpen}
+       onOpenChange={setReaderOpen}
+       ticket={ticket}
+       formFields={formFields || []}
+       viewRoute="admin.tiket.view"
+       downloadRoute="admin.tiket.download"
+       previewRoute="admin.tiket.preview"
+       focusedFieldId={readerFieldId}
+       showRequesterMeta
+     />
 
      <ConfirmDialog
        open={swapDialogOpen}

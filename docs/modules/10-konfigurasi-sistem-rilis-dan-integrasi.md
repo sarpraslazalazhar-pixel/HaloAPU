@@ -1,8 +1,8 @@
-# Modul 10 — Konfigurasi Sistem, Rilis Aplikasi Mobile, Integrasi SPARC & Pemeliharaan Hosting
+# Modul 10 — Konfigurasi Sistem, Rilis Aplikasi Mobile, Update Web, Integrasi SPARC & Pemeliharaan Hosting
 
 > **Kode Modul:** `MOD-10`  
-> **Cakupan Peran:** Admin Konfigurasi (`akses-konfigurasi`), Super Admin, Klien Mobile & Webhook CI/CD, Sistem SPARC v3  
-> **Terakhir Diperbarui:** 2026-12-13  
+> **Cakupan Peran:** Admin Konfigurasi (`akses-konfigurasi`), Super Admin, Seluruh Pengguna Web (`admin` & `web`), Klien Mobile & Webhook CI/CD, Sistem SPARC v3  
+> **Terakhir Diperbarui:** 2026-12-18  
 > **Status:** Aktif
 
 ---
@@ -40,6 +40,20 @@ Modul ini mengelola seluruh pengaturan global HaloAPU di `/admin/konfigurasi`, m
   - Mengambil rilis aktif yang di-cache 300 detik pada key `app_release_active:{platform}:{channel}:{audience}`.
 - **Webhook CI/CD (`POST /api/internal/app-releases`, throttle `20,1`)**:
   - Memvalidasi header `X-Release-Token` dengan `hash_equals` terhadap `APP_RELEASE_WEBHOOK_SECRET` (`.env`) untuk mendaftarkan rilis otomatis dari GitHub Actions / CI.
+
+### Pemberitahuan Update Web HaloAPU (`web_updates` — Khusus Web)
+- Menggantikan tab UI `Scheduler` pada halaman **Konfigurasi Sistem (`/admin/konfigurasi?tab=update_web`)** menjadi **Update Web**, sementara backend cron dan endpoint `/admin/scheduler/*` tetap berjalan di latar belakang (`MOD-04`). Tab rilis mobile juga dilabeli **Update Aplikasi (Mobile)** agar terpisah jelas.
+- **Target Audiens Terisolasi**: Setiap pembaruan web (`WebUpdate`) dapat menargetkan `admins` (Admin/Operator Saja), `users` (Pengaju/User Saja), atau `all` (Keduanya). Jalur ini **khusus Web** dan terpisah total dari rilis Mobile (`AppRelease`), FCM, WhatsApp, serta lonceng notifikasi tiket (`NotificationBell`).
+- **Struktur Konten & Gambar**: Mendukung versi opsional, judul, ringkasan, daftar fitur terstruktur berkategori (`new`, `improved`, `fixed`), opsi pop-up otomatis (`show_popup`), status tayang (`is_published`), serta unggahan gambar/ilustrasi (`.jpg/.jpeg/.png/.webp`, maks 3 MB) ke disk `public/web-updates/`.
+- **CRUD Admin (`akses-konfigurasi`)**:
+  - `POST /admin/web-updates` (`admin.web-updates.store`)
+  - `PUT /admin/web-updates/{webUpdate}` (`admin.web-updates.update`)
+  - `PATCH /admin/web-updates/{webUpdate}/toggle-publish` (`admin.web-updates.toggle-publish`)
+  - `DELETE /admin/web-updates/{webUpdate}` (`admin.web-updates.destroy`)
+- **Navbar Fitur & Pop-up 1x Per Akun**:
+  - Prop Inertia `webUpdateSummary` dibagikan secara lazy pada `HandleInertiaRequests` sesuai portal (`admin*` vs `web`).
+  - Komponen `WebUpdateButton` ditempatkan di header tepat di samping tombol **HaloAPU AI** (`AdminLayout.tsx`) dan **Pusat Bantuan & FAQ** (`UserLayout.tsx`) dengan badge jumlah yang belum dibaca.
+  - Menampilkan pop-up otomatis 1x per akun untuk rilis terbaru dengan `show_popup = true` (dilewati di `/admin/konfigurasi*` agar tidak mengganggu admin yang sedang menyusun rilis), serta riwayat fitur lengkap yang dapat dibuka kapan saja melalui `GET /admin/web-updates/feed` / `GET /web-updates/feed` dan ditandai terbaca lewat `POST /admin/web-updates/mark-read` / `POST /web-updates/mark-read` (`web_update_reads`).
 
 ### 2.3 Integrasi Server-to-Server SPARC v3 (`SparcIntegrationController` & `SparcIntegrationService`)
 - **Autentikasi Webhook & API (`VerifySparcIntegrationToken` / alias middleware `sparc.token`)**:
@@ -85,15 +99,17 @@ Modul ini mengelola seluruh pengaturan global HaloAPU di `/admin/konfigurasi`, m
 - **Controller & Middleware**:
   - `app/Http/Controllers/Admin/SystemConfigController.php`
   - `app/Http/Controllers/Admin/AppReleaseController.php`
+  - `app/Http/Controllers/Admin/WebUpdateController.php`
+  - `app/Http/Controllers/WebUpdateFeedController.php`
   - `app/Http/Controllers/Api/AppVersionController.php`
   - `app/Http/Controllers/Api/SparcIntegrationController.php`
   - `app/Http/Middleware/VerifySparcIntegrationToken.php` (`sparc.token`)
 - **Service & Models & Notifications**:
   - `app/Services/SparcIntegrationService.php`
-  - `app/Models/SystemConfig.php`, `app/Models/AppRelease.php`
+  - `app/Models/SystemConfig.php`, `app/Models/AppRelease.php`, `app/Models/WebUpdate.php`, `app/Models/WebUpdateRead.php`
   - `app/Notifications/AppUpdateAvailableNotification.php`, `app/Notifications/SparcPublishLinkReminderNotification.php`, `app/Notifications/TestPushNotification.php`
-- **Utilitas & Route Lainnya**: `public/run.php`, fallback `/storage/{path}`, `/build/{path}`, `/pulse` pada `routes/web.php`, dan `AppServiceProvider::defineGates()`.
-- **Frontend**: `resources/js/Pages/Admin/Konfigurasi/Index.tsx` (beserta subkomponen rilis & integrasi SPARC).
+- **Utilitas & Route Lainnya**: `public/run.php`, fallback `/storage/{path}`, `/build/{path}`, `/pulse` pada `routes/web.php`, shared prop `webUpdateSummary` di `HandleInertiaRequests`, dan `AppServiceProvider::defineGates()`.
+- **Frontend**: `resources/js/Pages/Admin/Konfigurasi/Index.tsx`, `resources/js/Pages/Admin/Konfigurasi/WebUpdateTab.tsx`, `resources/js/Components/WebUpdateButton.tsx`, `resources/js/types/webUpdate.ts`, `resources/js/Layouts/AdminLayout.tsx`, `resources/js/Layouts/UserLayout.tsx` (beserta subkomponen rilis mobile & integrasi SPARC).
 
 ---
 
@@ -102,6 +118,7 @@ Modul ini mengelola seluruh pengaturan global HaloAPU di `/admin/konfigurasi`, m
 - **Environment Variables**: `APP_RELEASE_WEBHOOK_SECRET`, `APP_RELEASE_ALLOWED_HOSTS`, `ARTISAN_RUNNER_PIN`, `PULSE_*` (konfigurasi Laravel Pulse di `.env`).
 - **Docs Terkait**: [Panduan Deploy cPanel](../deploy-cpanel.md).
 - **Test Terkait**:
+  - `tests/Feature/WebUpdateTest.php`
   - `tests/Feature/AppReleaseTest.php`
   - `tests/Feature/SparcIntegrationTest.php`
   - `tests/Feature/SparcIntegrationSyncTest.php`
@@ -120,6 +137,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-18 | `Feat` | Mengganti tab UI `Scheduler` pada `/admin/konfigurasi` menjadi tab **Update Web** (`WebUpdateTab.tsx`) untuk mengelola pengumuman pembaruan khusus web dengan target audiens terisolasi (`all`/`admins`/`users`), daftar fitur berkategori (`new`/`improved`/`fixed`), unggahan ilustrasi ke disk `public/web-updates/`, tombol penjelasan fitur di navbar (`WebUpdateButton.tsx`) tepat di sebelah **HaloAPU AI** (Admin) dan **FAQ** (User), serta pop-up otomatis 1x per akun via `web_update_reads`. | `app/Models/WebUpdate.php`, `app/Http/Controllers/Admin/WebUpdateController.php`, `WebUpdateFeedController.php`, `WebUpdateTest.php` |
 | 2026-12-13 | `Docs` | Dokumentasi awal modul Konfigurasi Sistem, Rilis Mobile, Integrasi SPARC & Pemeliharaan Hosting berdasarkan codebase aktual. | `docs/modules/10-konfigurasi-sistem-rilis-dan-integrasi.md` |
 | 2026-12-08 | `Feat` | Tambah dukungan `deliverable_url`, endpoint `/api/integrations/sparc/humas-accounts`, dan pengingat link publikasi SPARC. | `5aed627` / `SparcIntegrationController.php` |
 | 2026-11-27 | `Feat` | Tambah segmentasi `target_audience` (`all`/`users`/`admins`) dengan Smart Active Track pada rilis aplikasi mobile. | `be2f138` / `AppRelease.php`, `AppVersionController.php` |

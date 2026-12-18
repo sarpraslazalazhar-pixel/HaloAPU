@@ -9,6 +9,8 @@ import { Badge } from '@/Components/ui/badge';
 import { Switch } from '@/Components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/Components/ui/tabs';
 import AppUpdateTab, { type AppReleaseItem } from './AppUpdateTab';
+import WebUpdateTab from './WebUpdateTab';
+import type { AdminWebUpdateEntry } from '@/types/webUpdate';
 
 const DAYS = ['senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu'] as const;
 
@@ -39,7 +41,7 @@ const VALID_TABS = new Set([
  'notifikasi',
  'operasional',
  'sparc',
- 'scheduler',
+ 'update_web',
  'update_aplikasi',
 ]);
 
@@ -56,11 +58,13 @@ function getInitialTab(): string {
 export default function KonfigurasiIndex({
  configs,
  appReleases = [],
+ webUpdates = [],
  allowedReleaseHosts = [],
  fcmStatus,
 }: {
  configs: any;
  appReleases?: AppReleaseItem[];
+ webUpdates?: AdminWebUpdateEntry[];
  allowedReleaseHosts?: string[];
  fcmStatus?: FcmDiagnosticStatus;
 }) {
@@ -272,8 +276,8 @@ export default function KonfigurasiIndex({
  <TabsTrigger value="notifikasi">Notifikasi</TabsTrigger>
  <TabsTrigger value="operasional">Operasional</TabsTrigger>
  <TabsTrigger value="sparc">Integrasi SPARC</TabsTrigger>
- <TabsTrigger value="scheduler">Scheduler</TabsTrigger>
- <TabsTrigger value="update_aplikasi">Update Aplikasi</TabsTrigger>
+ <TabsTrigger value="update_web">Update Web</TabsTrigger>
+ <TabsTrigger value="update_aplikasi">Update Aplikasi (Mobile)</TabsTrigger>
  </TabsList>
 
  <form onSubmit={handleSubmit}>
@@ -696,68 +700,8 @@ export default function KonfigurasiIndex({
  </Card>
  </TabsContent>
 
- <TabsContent value="scheduler" className="space-y-4 mt-4">
- <Card>
- <CardHeader><CardTitle>Jalankan Scheduler Manual</CardTitle></CardHeader>
- <CardContent className="space-y-4">
- <p className="text-sm text-muted-foreground">
- Gunakan tombol di bawah untuk menjalankan pengecekan SLA dan reminder secara manual.
- Ini berguna untuk testing atau jika cron job di server belum aktif.
- </p>
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
- <Button
- variant="outline"
- onClick={() => router.post(route('admin.scheduler.sla-check'))}
- className="justify-start"
- >
- 🔍 Cek SLA Sekarang
- </Button>
- <Button
- variant="outline"
- onClick={() => router.post(route('admin.scheduler.booking-reminder'))}
- className="justify-start"
- >
- 📅 Kirim Reminder Booking
- </Button>
- <Button
- variant="outline"
- onClick={() => router.post(route('admin.scheduler.pending-reminder'))}
- className="justify-start"
- >
- ⏳ Kirim Reminder Tiket Pending
- </Button>
- <Button
- variant="outline"
- onClick={() => router.post(route('admin.scheduler.csat-reminder'))}
- className="justify-start"
- >
- ⭐ Kirim Reminder CSAT
- </Button>
- <Button
- variant="outline"
- onClick={() => router.post('/admin/scheduler/ai-briefing', { period: 'daily' })}
- className="justify-start"
- >
- 🤖 Kirim Briefing AI Harian
- </Button>
- <Button
- variant="outline"
- onClick={() => router.post('/admin/scheduler/ai-briefing', { period: 'weekly' })}
- className="justify-start"
- >
- 📊 Kirim Briefing AI Mingguan
- </Button>
- </div>
- <div className="pt-3 border-t">
- <Button
- onClick={() => router.post(route('admin.scheduler.run-all'))}
- className="w-full"
- >
- 🚀 Jalankan Semua Scheduler
- </Button>
- </div>
- </CardContent>
- </Card>
+ <TabsContent value="update_web" className="space-y-4 mt-4">
+  <WebUpdateTab webUpdates={webUpdates} />
  </TabsContent>
 
  <TabsContent value="update_aplikasi" className="space-y-4 mt-4">

@@ -45,9 +45,51 @@ class TicketController extends Controller
 {
     public function index(Request $request)
     {
-        TicketWorkQueue::syncOpenWorkHoursThrottled();
+        $state = $this->buildTicketListState($request, forPoll: false);
+        $admin = $state['admin'];
 
-        $query = Ticket::with(['user.divisi', 'createdByAdmin', 'unit', 'subUnit', 'slaTracking', 'assignedAdmin', 'booking:id,ticket_id,tipe,nama_aset,status,tanggal_mulai,tanggal_selesai', 'csat:id,ticket_id,rating,komentar']);
+        return Inertia::render('Admin/Tiketing/Index', [
+            'tickets' => $state['tickets'],
+            'filters' => $request->only(['unit_id', 'sub_unit_id', 'status', 'date_from', 'date_to', 'divisi_id', 'org_unit_id', 'search', 'assignment', 'loan_stage']),
+            'units' => fn () => Unit::aktif()->select('id', 'nama_unit')->orderBy('nama_unit')->get(),
+            'divisiList' => fn () => OrgDivisi::select('id', 'nama_divisi')->orderBy('nama_divisi')->get(),
+            'orgUnitList' => fn () => OrgUnit::select('id', 'nama_unit_organisasi')->orderBy('nama_unit_organisasi')->get(),
+            'operators' => fn () => $this->resolveVisibleOperators($admin),
+            'currentTab' => $state['tab'],
+            'canViewEquipmentLoans' => $state['canViewEquipmentLoans'],
+            'isEquipmentLoanManager' => $state['isEquipmentLoanManager'],
+            'isPersonalFacilityTab' => $state['isPersonalFacilityTab'],
+            'myPendingReturnCount' => $state['myPendingReturnCount'],
+            'loanStage' => $state['loanStage'],
+            'loanStageCounts' => $state['loanStageCounts'],
+            'canBulkCreate' => $admin->hasRole(['Admin', 'superadmin', 'Super Admin']),
+            'operatorLoads' => $state['operatorLoads'],
+            'assignedToMeCount' => $state['assignedToMeCount'],
+            'tabCounts' => $state['tabCounts'],
+            'pollSignature' => $state['pollSignature'],
+        ]);
+    }
+
+    public function poll(Request $request): JsonResponse
+    {
+        $state = $this->buildTicketListState($request, forPoll: true);
+
+        return response()
+            ->json([
+                'signature' => $state['pollSignature'],
+                'tab_counts' => $state['tabCounts'],
+                'total' => $state['total'],
+                'latest_ticket_id' => $state['latestTicketId'],
+            ])
+            ->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildTicketListState(Request $request, bool $forPoll): array
+    {
+        TicketWorkQueue::syncOpenWorkHoursThrottled();
 
         $admin = auth('admin')->user();
         $isEquipmentLoanManager = EquipmentLoanService::isLoanManager($admin);
@@ -65,51 +107,24 @@ class TicketController extends Controller
         $assignment = $request->input('assignment');
         $loanStage = null;
         $loanStageCounts = [];
+        $page = max(1, (int) LengthAwarePaginator::resolveCurrentPage());
+        $perPage = 10;
+        $tickets = null;
+        $total = 0;
+        $latestTicketId = null;
+        $pageSignatureRows = [];
 
         if ($tab === 'peminjaman_alat') {
             $loanBaseQuery = EquipmentLoanService::scopeVisibleFacilityTabTicketsForAdmin(Ticket::query(), $admin)
                 ->whereNotIn('tickets.status', ['reject', 'dibatalkan']);
 
-            if ($request->filled('unit_id')) {
-                $loanBaseQuery->where('unit_id', $request->unit_id);
-            }
-            if ($request->filled('sub_unit_id')) {
-                $loanBaseQuery->where('sub_unit_id', $request->sub_unit_id);
-            }
-            if ($request->filled('date_from')) {
-                $loanBaseQuery->whereDate('created_at', '>=', $request->date_from);
-            }
-            if ($request->filled('date_to')) {
-                $loanBaseQuery->whereDate('created_at', '<=', $request->date_to);
-            }
-            if ($request->filled('divisi_id')) {
-                $loanBaseQuery->where('divisi_id', $request->divisi_id);
-            }
-            if ($request->filled('org_unit_id')) {
-                $loanBaseQuery->where('org_unit_id', $request->org_unit_id);
-            }
-            if ($request->filled('search')) {
-                $search = $request->search;
-                $loanBaseQuery->where(function ($q) use ($search) {
-                    $q->where('tickets.id', 'like', "%{$search}%")
-                        ->orWhereHas('user', fn ($u) => $u->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
-                        ->orWhereHas('createdByAdmin', fn ($a) => $a->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
-                        ->orWhereHas('subUnit', fn ($s) => $s->where('nama_layanan', 'like', "%{$search}%"))
-                        ->orWhereHas('booking', fn ($b) => $b->where('nama_aset', 'like', "%{$search}%"));
-                });
-            }
+            $this->applyTicketListFilters($loanBaseQuery, $request, includeSearchBooking: true);
 
             $assignedToMeCount = (clone $loanBaseQuery)
                 ->where('tickets.assigned_admin_id', $admin->id)
                 ->count();
 
-            if ($assignment === 'me') {
-                $loanBaseQuery->where('tickets.assigned_admin_id', $admin->id);
-            } elseif ($assignment === 'unassigned') {
-                $loanBaseQuery->whereNull('tickets.assigned_admin_id');
-            } elseif (is_scalar($assignment) && ctype_digit((string) $assignment) && (int) $assignment > 0) {
-                $loanBaseQuery->where('tickets.assigned_admin_id', (int) $assignment);
-            }
+            $this->applyAssignmentFilter($loanBaseQuery, $assignment, $admin);
 
             $now = Carbon::now();
             $loanStageCounts = EquipmentLoanService::computeFacilityTabStageCounts(
@@ -139,7 +154,7 @@ class TicketController extends Controller
                 'penerimaAlatUser:id,name,username',
                 'diterimaKembaliOlehAdmin:id,name,username',
                 'logs' => fn ($q) => $q->whereIn('aksi', ['alat_diserahkan', 'pengajuan_kembali_alat', 'alat_dikembalikan'])->with('attachments'),
-                'booking:id,ticket_id,tipe,nama_aset,status,tanggal_mulai,tanggal_selesai',
+                'booking:id,ticket_id,tipe,nama_aset,status,tanggal_mulai,tanggal_selesai,updated_at',
                 'csat:id,ticket_id,rating,komentar',
             ]);
 
@@ -185,16 +200,24 @@ class TicketController extends Controller
                 $now,
             );
 
-            $perPage = 10;
-            $currentPage = LengthAwarePaginator::resolveCurrentPage();
-            $tickets = (new LengthAwarePaginator(
-                $sortedLoanItems->slice(($currentPage - 1) * $perPage, $perPage)->values(),
-                $sortedLoanItems->count(),
-                $perPage,
-                $currentPage,
-                ['path' => $request->url()]
-            ))->withQueryString();
+            $total = $sortedLoanItems->count();
+            $latestTicketId = $sortedLoanItems->first()?->id ? (int) $sortedLoanItems->first()->id : null;
+            $pageItems = $sortedLoanItems->slice(($page - 1) * $perPage, $perPage)->values();
+
+            $pageSignatureRows = $pageItems->map(fn (Ticket $t): string => $this->formatTicketRowSignature($t))->all();
+
+            if (! $forPoll) {
+                $tickets = (new LengthAwarePaginator(
+                    $pageItems,
+                    $total,
+                    $perPage,
+                    $page,
+                    ['path' => $request->url()]
+                ))->withQueryString();
+            }
         } else {
+            $query = Ticket::query();
+
             if ($tab === 'saya_ajukan') {
                 $query->submittedBy($admin);
             } else {
@@ -202,149 +225,306 @@ class TicketController extends Controller
                 $query->accessibleBy($admin);
             }
 
-            // Tiket selesai (solve/reject/dibatalkan) tidak tampil di daftar Tiketing utama, melainkan di Laporan Tiket
-            if ($request->filled('unit_id')) {
-                $query->where('unit_id', $request->unit_id);
-            }
-            if ($request->filled('sub_unit_id')) {
-                $query->where('sub_unit_id', $request->sub_unit_id);
-            }
+            $this->applyTicketListFilters($query, $request, includeSearchBooking: false);
+
             if ($request->filled('status')) {
                 $statuses = is_array($request->status) ? $request->status : [$request->status];
                 $query->whereIn('status', $statuses);
             } elseif ($tab === 'masuk') {
                 $query->whereIn('status', $activeStatuses);
             }
-            if ($request->filled('date_from')) {
-                $query->whereDate('created_at', '>=', $request->date_from);
-            }
-            if ($request->filled('date_to')) {
-                $query->whereDate('created_at', '<=', $request->date_to);
-            }
-            if ($request->filled('divisi_id')) {
-                $query->where('divisi_id', $request->divisi_id);
-            }
-            if ($request->filled('org_unit_id')) {
-                $query->where('org_unit_id', $request->org_unit_id);
-            }
-            if ($request->filled('search')) {
-                $search = $request->search;
-                $query->where(function ($q) use ($search) {
-                    $q->where('tickets.id', 'like', "%{$search}%")
-                        ->orWhereHas('user', fn ($u) => $u->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
-                        ->orWhereHas('subUnit', fn ($s) => $s->where('nama_layanan', 'like', "%{$search}%"));
-                });
-            }
 
             $assignedToMeCount = (clone $query)
                 ->where('tickets.assigned_admin_id', $admin->id)
                 ->count();
 
-            if ($assignment === 'me') {
-                $query->where('tickets.assigned_admin_id', $admin->id);
-            } elseif ($assignment === 'unassigned') {
-                $query->whereNull('tickets.assigned_admin_id');
-            } elseif (is_scalar($assignment) && ctype_digit((string) $assignment) && (int) $assignment > 0) {
-                $query->where('tickets.assigned_admin_id', (int) $assignment);
+            $this->applyAssignmentFilter($query, $assignment, $admin);
+
+            $orderedQuery = (clone $query)
+                ->orderByDesc('tickets.created_at')
+                ->orderByDesc('tickets.id');
+
+            if ($forPoll) {
+                $total = (clone $query)->count();
+                $latestTicketId = (clone $orderedQuery)->limit(1)->value('tickets.id');
+                $latestTicketId = $latestTicketId !== null ? (int) $latestTicketId : null;
+
+                $pageItems = $orderedQuery
+                    ->with([
+                        'booking:id,ticket_id,status,updated_at',
+                        'csat:id,ticket_id,rating',
+                    ])
+                    ->offset(($page - 1) * $perPage)
+                    ->limit($perPage)
+                    ->get([
+                        'tickets.id',
+                        'tickets.status',
+                        'tickets.assigned_admin_id',
+                        'tickets.priority',
+                        'tickets.assignment_queued_at',
+                        'tickets.updated_at',
+                        'tickets.diserahkan_at',
+                        'tickets.pengembalian_diajukan_at',
+                        'tickets.dikembalikan_at',
+                    ]);
+
+                $pageSignatureRows = $pageItems->map(fn (Ticket $t): string => $this->formatTicketRowSignature($t))->all();
+            } else {
+                $tickets = $orderedQuery
+                    ->with([
+                        'user.divisi',
+                        'createdByAdmin',
+                        'unit',
+                        'subUnit',
+                        'slaTracking',
+                        'assignedAdmin',
+                        'booking:id,ticket_id,tipe,nama_aset,status,tanggal_mulai,tanggal_selesai,updated_at',
+                        'csat:id,ticket_id,rating,komentar',
+                    ])
+                    ->paginate($perPage)
+                    ->withQueryString();
+
+                $total = $tickets->total();
+                $latestTicketId = $page === 1
+                    ? ($tickets->getCollection()->first()?->id ? (int) $tickets->getCollection()->first()->id : null)
+                    : ((clone $orderedQuery)->limit(1)->value('tickets.id') !== null ? (int) (clone $orderedQuery)->limit(1)->value('tickets.id') : null);
+
+                $now = Carbon::now();
+                $tickets->getCollection()->each(function (Ticket $t) use ($admin, $tab, $now): void {
+                    if ($tab === 'saya_ajukan') {
+                        $t->setAttribute('can_cancel', $t->canBeCancelledByAdmin($admin, isCreatorOverride: true));
+                    }
+
+                    $t->setAttribute('can_finish_booking_early', BookingService::canFinishEarly($t, $admin, $now));
+                });
+
+                $pageSignatureRows = $tickets->getCollection()
+                    ->map(fn (Ticket $t): string => $this->formatTicketRowSignature($t))
+                    ->all();
             }
-
-            $tickets = $query->latest()->paginate(10)->withQueryString();
-
-            $now = Carbon::now();
-            $tickets->getCollection()->each(function (Ticket $t) use ($admin, $tab, $now): void {
-                if ($tab === 'saya_ajukan') {
-                    $t->setAttribute('can_cancel', $t->canBeCancelledByAdmin($admin, isCreatorOverride: true));
-                }
-
-                $t->setAttribute('can_finish_booking_early', BookingService::canFinishEarly($t, $admin, $now));
-            });
         }
 
-        $units = Unit::aktif()->select('id', 'nama_unit')->orderBy('nama_unit')->get();
-        $divisiList = OrgDivisi::select('id', 'nama_divisi')->orderBy('nama_divisi')->get();
-        $orgUnitList = OrgUnit::select('id', 'nama_unit_organisasi')->orderBy('nama_unit_organisasi')->get();
-
         $activeCount = fn ($scope) => Ticket::query()->$scope($admin)->whereIn('status', $activeStatuses)->count();
+        $tabCounts = [
+            'masuk' => $activeCount('accessibleBy'),
+            'saya_ajukan' => $activeCount('submittedBy'),
+            'peminjaman_alat' => $canViewEquipmentLoans
+                ? EquipmentLoanService::countActiveFacilityTabForAdmin($admin)
+                : 0,
+        ];
 
-        // Beban kerja tiap petugas. Detail tiket hanya untuk yang berhak menugaskan.
-        $canSeeQueues = $admin->hasRole(['superadmin', 'Super Admin', 'super_admin', 'Superadmin'])
-            || $admin->isCoordinator()
-            || $admin->hasPermissionTo('akses-assign-operator');
+        $myPendingReturnCount = EquipmentLoanService::scopeBorrowedByAdmin(Ticket::query(), $admin)
+            ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
+            ->whereNotNull('diserahkan_at')
+            ->whereNull('dikembalikan_at')
+            ->count();
 
         $workHoursOpen = (new SlaCalculator)->workingHoursState(Carbon::now())['is_open'];
 
-        $operatorLoads = Ticket::query()
+        $loadBaseQuery = Ticket::query()
             ->accessibleBy($admin)
             ->whereIn('status', $activeStatuses)
-            ->whereNotNull('assigned_admin_id')
-            ->with(['assignedAdmin:id,name,username', 'subUnit:id,nama_layanan'])
+            ->whereNotNull('assigned_admin_id');
+
+        $loadSignatureRows = (clone $loadBaseQuery)
+            ->orderBy('tickets.id')
             ->get([
-                'id',
-                'assigned_admin_id',
-                'status',
-                'priority',
-                'sub_unit_id',
-                'assignment_queued_at',
-                'assignment_resume_status',
-                'work_hours_resume_status',
-                'created_at',
+                'tickets.id',
+                'tickets.assigned_admin_id',
+                'tickets.status',
+                'tickets.priority',
+                'tickets.assignment_queued_at',
+                'tickets.assignment_resume_status',
+                'tickets.work_hours_resume_status',
+                'tickets.updated_at',
             ])
-            ->groupBy('assigned_admin_id')
-            ->map(function ($rows) use ($canSeeQueues, $workHoursOpen) {
-                $isQueued = fn ($t): bool => $t->status === 'pending'
-                    && $t->assignment_queued_at !== null
-                    && $t->assignment_resume_status !== null;
+            ->map(fn (Ticket $t): string => implode('|', [
+                $t->id,
+                $t->assigned_admin_id ?? '',
+                $t->status ?? '',
+                $t->priority ?? '',
+                $t->assignment_queued_at?->toIso8601String() ?? '',
+                $t->assignment_resume_status ?? '',
+                $t->work_hours_resume_status ?? '',
+                $t->updated_at?->toIso8601String() ?? '',
+            ]))
+            ->all();
 
-                $working = $rows->whereIn('status', TicketWorkQueue::ACTIVE_STATUSES)->values();
-                $queued = $rows->filter($isQueued)
-                    ->sortBy(fn ($t) => [
-                        $t->priority === 'Urgen' ? 0 : 1,
-                        (string) $t->assignment_queued_at,
-                        (string) $t->created_at,
-                        (int) $t->id,
-                    ])
-                    ->values();
-                $paused = $rows->filter(fn ($t) => $t->status === 'pending')
-                    ->reject($isQueued)
-                    ->sortBy(fn ($t) => [
-                        $t->work_hours_resume_status !== null ? 0 : 1,
-                        $t->priority === 'Urgen' ? 0 : 1,
-                        (string) $t->created_at,
-                        (int) $t->id,
-                    ])
-                    ->values();
+        $operatorLoads = collect();
+        if (! $forPoll) {
+            $canSeeQueues = $admin->hasRole(['superadmin', 'Super Admin', 'super_admin', 'Superadmin'])
+                || $admin->isCoordinator()
+                || $admin->hasPermissionTo('akses-assign-operator');
 
-                $mapRow = fn ($t, ?int $position) => [
-                    'id' => (int) $t->id,
-                    'formatted_id' => $t->formatted_id,
-                    'service' => $t->subUnit?->nama_layanan ?? 'Layanan tidak tersedia',
-                    'status' => $t->status,
-                    'urgent' => $t->priority === 'Urgen',
-                    'position' => $position,
-                    'is_work_hours_paused' => $position === null && $t->work_hours_resume_status !== null,
-                    'is_manual_pending' => $position === null && $t->status === 'pending' && $t->work_hours_resume_status === null,
-                    'waiting_for_work_hours' => $position !== null && ! $workHoursOpen,
-                ];
+            $operatorLoads = $loadBaseQuery
+                ->with(['assignedAdmin:id,name,username', 'subUnit:id,nama_layanan'])
+                ->get([
+                    'id',
+                    'assigned_admin_id',
+                    'status',
+                    'priority',
+                    'sub_unit_id',
+                    'assignment_queued_at',
+                    'assignment_resume_status',
+                    'work_hours_resume_status',
+                    'created_at',
+                ])
+                ->groupBy('assigned_admin_id')
+                ->map(function ($rows) use ($canSeeQueues, $workHoursOpen) {
+                    $isQueued = fn ($t): bool => $t->status === 'pending'
+                        && $t->assignment_queued_at !== null
+                        && $t->assignment_resume_status !== null;
 
-                return [
-                    'admin_id' => (int) $rows->first()->assigned_admin_id,
-                    'name' => $rows->first()->assignedAdmin?->name ?? $rows->first()->assignedAdmin?->username ?? 'Petugas',
-                    'total' => $rows->count(),
-                    'working' => $working->count(),
-                    'paused' => $paused->count(),
-                    'queued' => $queued->count(),
-                    'work_hours_open' => $workHoursOpen,
-                    'tickets' => $canSeeQueues
-                        ? $working->map(fn ($t) => $mapRow($t, null))
-                            ->concat($queued->map(fn ($t, $i) => $mapRow($t, $i + 1)))
-                            ->concat($paused->map(fn ($t) => $mapRow($t, null)))
-                            ->values()->all()
-                        : [],
-                ];
-            })
-            ->sortBy('name')
-            ->values();
+                    $working = $rows->whereIn('status', TicketWorkQueue::ACTIVE_STATUSES)->values();
+                    $queued = $rows->filter($isQueued)
+                        ->sortBy(fn ($t) => [
+                            $t->priority === 'Urgen' ? 0 : 1,
+                            (string) $t->assignment_queued_at,
+                            (string) $t->created_at,
+                            (int) $t->id,
+                        ])
+                        ->values();
+                    $paused = $rows->filter(fn ($t) => $t->status === 'pending')
+                        ->reject($isQueued)
+                        ->sortBy(fn ($t) => [
+                            $t->work_hours_resume_status !== null ? 0 : 1,
+                            $t->priority === 'Urgen' ? 0 : 1,
+                            (string) $t->created_at,
+                            (int) $t->id,
+                        ])
+                        ->values();
 
+                    $mapRow = fn ($t, ?int $position) => [
+                        'id' => (int) $t->id,
+                        'formatted_id' => $t->formatted_id,
+                        'service' => $t->subUnit?->nama_layanan ?? 'Layanan tidak tersedia',
+                        'status' => $t->status,
+                        'urgent' => $t->priority === 'Urgen',
+                        'position' => $position,
+                        'is_work_hours_paused' => $position === null && $t->work_hours_resume_status !== null,
+                        'is_manual_pending' => $position === null && $t->status === 'pending' && $t->work_hours_resume_status === null,
+                        'waiting_for_work_hours' => $position !== null && ! $workHoursOpen,
+                    ];
+
+                    return [
+                        'admin_id' => (int) $rows->first()->assigned_admin_id,
+                        'name' => $rows->first()->assignedAdmin?->name ?? $rows->first()->assignedAdmin?->username ?? 'Petugas',
+                        'total' => $rows->count(),
+                        'working' => $working->count(),
+                        'paused' => $paused->count(),
+                        'queued' => $queued->count(),
+                        'work_hours_open' => $workHoursOpen,
+                        'tickets' => $canSeeQueues
+                            ? $working->map(fn ($t) => $mapRow($t, null))
+                                ->concat($queued->map(fn ($t, $i) => $mapRow($t, $i + 1)))
+                                ->concat($paused->map(fn ($t) => $mapRow($t, null)))
+                                ->values()->all()
+                            : [],
+                    ];
+                })
+                ->sortBy('name')
+                ->values();
+        }
+
+        $pollSignature = sha1((string) json_encode([
+            'tab' => $tab,
+            'loan_stage' => $loanStage,
+            'page' => $page,
+            'total' => $total,
+            'tab_counts' => $tabCounts,
+            'assigned_to_me_count' => $assignedToMeCount,
+            'loan_stage_counts' => $loanStageCounts,
+            'my_pending_return_count' => $myPendingReturnCount,
+            'work_hours_open' => $workHoursOpen,
+            'page_rows' => $pageSignatureRows,
+            'loads' => $loadSignatureRows,
+        ]));
+
+        return [
+            'admin' => $admin,
+            'tab' => $tab,
+            'tickets' => $tickets,
+            'total' => $total,
+            'latestTicketId' => $latestTicketId,
+            'canViewEquipmentLoans' => $canViewEquipmentLoans,
+            'isEquipmentLoanManager' => $isEquipmentLoanManager,
+            'isPersonalFacilityTab' => $isPersonalFacilityTab,
+            'myPendingReturnCount' => $myPendingReturnCount,
+            'loanStage' => $loanStage,
+            'loanStageCounts' => $loanStageCounts,
+            'operatorLoads' => $operatorLoads,
+            'assignedToMeCount' => $assignedToMeCount,
+            'tabCounts' => $tabCounts,
+            'pollSignature' => $pollSignature,
+        ];
+    }
+
+    private function applyTicketListFilters($query, Request $request, bool $includeSearchBooking): void
+    {
+        if ($request->filled('unit_id')) {
+            $query->where('unit_id', $request->unit_id);
+        }
+        if ($request->filled('sub_unit_id')) {
+            $query->where('sub_unit_id', $request->sub_unit_id);
+        }
+        if ($request->filled('date_from')) {
+            $query->whereDate('created_at', '>=', $request->date_from);
+        }
+        if ($request->filled('date_to')) {
+            $query->whereDate('created_at', '<=', $request->date_to);
+        }
+        if ($request->filled('divisi_id')) {
+            $query->where('divisi_id', $request->divisi_id);
+        }
+        if ($request->filled('org_unit_id')) {
+            $query->where('org_unit_id', $request->org_unit_id);
+        }
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function ($q) use ($search, $includeSearchBooking) {
+                $q->where('tickets.id', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn ($u) => $u->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
+                    ->orWhereHas('subUnit', fn ($s) => $s->where('nama_layanan', 'like', "%{$search}%"));
+
+                if ($includeSearchBooking) {
+                    $q->orWhereHas('createdByAdmin', fn ($a) => $a->where('username', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))
+                        ->orWhereHas('booking', fn ($b) => $b->where('nama_aset', 'like', "%{$search}%"));
+                }
+            });
+        }
+    }
+
+    private function applyAssignmentFilter($query, mixed $assignment, Admin $admin): void
+    {
+        if ($assignment === 'me') {
+            $query->where('tickets.assigned_admin_id', $admin->id);
+        } elseif ($assignment === 'unassigned') {
+            $query->whereNull('tickets.assigned_admin_id');
+        } elseif (is_scalar($assignment) && ctype_digit((string) $assignment) && (int) $assignment > 0) {
+            $query->where('tickets.assigned_admin_id', (int) $assignment);
+        }
+    }
+
+    private function formatTicketRowSignature(Ticket $t): string
+    {
+        return implode('|', [
+            $t->id,
+            $t->status ?? '',
+            $t->assigned_admin_id ?? '',
+            $t->priority ?? '',
+            $t->assignment_queued_at?->toIso8601String() ?? '',
+            $t->updated_at?->toIso8601String() ?? '',
+            $t->diserahkan_at?->toIso8601String() ?? '',
+            $t->pengembalian_diajukan_at?->toIso8601String() ?? '',
+            $t->dikembalikan_at?->toIso8601String() ?? '',
+            $t->booking?->status ?? '',
+            $t->booking?->updated_at?->toIso8601String() ?? '',
+            $t->csat?->rating ?? '',
+        ]);
+    }
+
+    private function resolveVisibleOperators(Admin $admin)
+    {
         $isSuperAdmin = $admin->hasRole(['superadmin', 'Super Admin', 'super_admin', 'Superadmin'])
             || str_contains(strtolower($admin->username ?? ''), 'superadmin');
 
@@ -385,43 +565,9 @@ class TicketController extends Controller
                 ->get(['id', 'name', 'username']);
         }
 
-        $operators = $operators
+        return $operators
             ->sortBy(fn (Admin $op) => strtolower($op->name ?: $op->username))
             ->values();
-
-        $peminjamanAlatCount = $canViewEquipmentLoans
-            ? EquipmentLoanService::countActiveFacilityTabForAdmin($admin)
-            : 0;
-
-        $myPendingReturnCount = EquipmentLoanService::scopeBorrowedByAdmin(Ticket::query(), $admin)
-            ->whereIn(DB::raw('LOWER(tickets.status)'), Ticket::WORKLOAD_FINISHED_STATUSES)
-            ->whereNotNull('diserahkan_at')
-            ->whereNull('dikembalikan_at')
-            ->count();
-
-        return Inertia::render('Admin/Tiketing/Index', [
-            'tickets' => $tickets,
-            'filters' => $request->only(['unit_id', 'sub_unit_id', 'status', 'date_from', 'date_to', 'divisi_id', 'org_unit_id', 'search', 'assignment', 'loan_stage']),
-            'units' => $units,
-            'divisiList' => $divisiList,
-            'orgUnitList' => $orgUnitList,
-            'operators' => $operators,
-            'currentTab' => $tab,
-            'canViewEquipmentLoans' => $canViewEquipmentLoans,
-            'isEquipmentLoanManager' => $isEquipmentLoanManager,
-            'isPersonalFacilityTab' => $isPersonalFacilityTab,
-            'myPendingReturnCount' => $myPendingReturnCount,
-            'loanStage' => $loanStage,
-            'loanStageCounts' => $loanStageCounts,
-            'canBulkCreate' => $admin->hasRole(['Admin', 'superadmin', 'Super Admin']),
-            'operatorLoads' => $operatorLoads,
-            'assignedToMeCount' => $assignedToMeCount,
-            'tabCounts' => [
-                'masuk' => $activeCount('accessibleBy'),
-                'saya_ajukan' => $activeCount('submittedBy'),
-                'peminjaman_alat' => $peminjamanAlatCount,
-            ],
-        ]);
     }
 
     public function create()

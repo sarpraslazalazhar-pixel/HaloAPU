@@ -7,6 +7,7 @@ use App\Models\Admin;
 use App\Models\AppRelease;
 use App\Models\SystemConfig;
 use App\Models\User;
+use App\Models\WebUpdate;
 use App\Notifications\TestPushNotification;
 use App\Services\FcmService;
 use Illuminate\Http\JsonResponse;
@@ -88,10 +89,32 @@ class SystemConfigController extends Controller
             ->values()
             ->all();
 
+        $webUpdates = WebUpdate::query()
+            ->with('createdByAdmin:id,name,username')
+            ->withCount([
+                'reads as admin_reads_count' => fn ($q) => $q->where('reader_type', 'admin'),
+                'reads as user_reads_count' => fn ($q) => $q->where('reader_type', 'user'),
+            ])
+            ->orderByDesc('is_published')
+            ->orderByDesc('published_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (WebUpdate $update): array => [
+                ...$update->toFeedPayload(),
+                'is_published' => (bool) $update->is_published,
+                'admin_reads_count' => (int) ($update->admin_reads_count ?? 0),
+                'user_reads_count' => (int) ($update->user_reads_count ?? 0),
+                'created_by_name' => $update->createdByAdmin?->name ?? $update->createdByAdmin?->username,
+                'created_at' => $update->created_at?->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+
         return Inertia::render('Admin/Konfigurasi/Index', [
             'configs' => $configs,
             'humasAdmins' => $humasAdmins,
             'appReleases' => $appReleases,
+            'webUpdates' => $webUpdates,
             'allowedReleaseHosts' => AppRelease::allowedDownloadHosts(),
             'fcmStatus' => FcmService::getDiagnosticStatus(),
         ]);

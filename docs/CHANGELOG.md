@@ -13,6 +13,9 @@ Untuk rilis fitur besar atau perubahan lintas modul:
 
 ---
 
+## [2026-12-18] Pemberitahuan Update Web HaloAPU & Tombol Penjelasan Fitur Navbar
+- [Konfigurasi Sistem & Update Web (`MOD-10`)](modules/10-konfigurasi-sistem-rilis-dan-integrasi.md) dan [Scheduler (`MOD-04`)](modules/04-sla-dan-otomatisasi-scheduler.md): mengganti tab UI `Scheduler` di `/admin/konfigurasi` menjadi tab **Update Web** (`WebUpdateTab.tsx`) sambil mempertahankan cron dan `SchedulerController` di backend, menyediakan pengelolaan pengumuman update khusus portal web dengan target audiens terisolasi (`all`, `admins`, `users`), item fitur berkategori (`new`, `improved`, `fixed`), unggahan ilustrasi, pop-up otomatis 1x per akun (`web_update_reads`), serta tombol **Info Update & Fitur** (`WebUpdateButton.tsx`) di navbar tepat di sebelah tombol **HaloAPU AI** (Admin) dan **FAQ** (User).
+
 ## [2026-12-17] Bundling Skema Form `/api/services` & Validasi Field Wajib Mobile API
 - [Form Builder (`MOD-03`)](modules/03-form-builder-dan-master-data.md) dan [Tiketing (`MOD-02`)](modules/02-tiketing-dan-siklus-hidup.md): membundel relasi `subUnits.formFields` terurut (`orderBy('urutan')`) ke dalam payload `GET /api/services` (`Api\ServiceController::index()`) agar aplikasi mobile otomatis meng-cache seluruh skema formulir offline sejak login/buka dasbor, serta menegakkan validasi field wajib & lampiran wajib bercabang (`isApiFieldVisible()`, `validateRequiredApiFields()`) pada `POST /api/tickets` sehingga pengajuan tanpa isi formulir wajib ditolak HTTP `422` (`ApiServiceAndRequiredFieldsTest.php`).
 

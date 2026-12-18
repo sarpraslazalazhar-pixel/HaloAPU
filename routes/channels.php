@@ -10,6 +10,14 @@ Broadcast::channel('App.Models.Admin.{id}', function ($user, $id) {
     return $user instanceof \App\Models\Admin && (int) $user->id === (int) $id;
 }, ['guards' => ['admin', 'web', 'sanctum']]);
 
+Broadcast::channel('admin.tickets', function ($user) {
+    if ($user instanceof \App\Models\Admin) {
+        return true;
+    }
+
+    return auth('admin')->user() instanceof \App\Models\Admin;
+}, ['guards' => ['admin', 'web', 'sanctum']]);
+
 Broadcast::channel('chat.public_global', function ($user) {
     return $user !== null;
 }, ['guards' => ['web', 'admin', 'sanctum']]);

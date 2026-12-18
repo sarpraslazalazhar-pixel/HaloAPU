@@ -20,6 +20,7 @@ use App\Services\TicketChatBridgeService;
 use App\Services\TicketWorkQueue;
 use App\Support\UploadValidation;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\AnonymousNotifiable;
@@ -33,6 +34,39 @@ use Inertia\Inertia;
 class TicketHistoryController extends Controller
 {
     public function index(Request $request)
+    {
+        $state = $this->buildHistoryListState($request, forPoll: false);
+
+        return Inertia::render('User/Tiket/Riwayat', [
+            'tickets' => $state['tickets'],
+            'filters' => $request->only('status', 'date_from', 'date_to', 'search', 'tab', 'facility_type', 'facility_stage'),
+            'statuses' => ['open', 'on_proses', 'pending', 'solve', 'reject', 'dibatalkan', 'waiting_approval', 'need_revision'],
+            'currentTab' => $state['tab'],
+            'facilityType' => $state['facilityType'],
+            'facilityStage' => $state['facilityStage'],
+            'tabCounts' => $state['tabCounts'],
+            'pollSignature' => $state['pollSignature'],
+        ]);
+    }
+
+    public function poll(Request $request): JsonResponse
+    {
+        $state = $this->buildHistoryListState($request, forPoll: true);
+
+        return response()
+            ->json([
+                'signature' => $state['pollSignature'],
+                'tab_counts' => $state['tabCounts'],
+                'total' => $state['total'],
+                'latest_ticket_id' => $state['latestTicketId'],
+            ])
+            ->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildHistoryListState(Request $request, bool $forPoll): array
     {
         $user = auth()->user();
         $now = Carbon::now();
@@ -84,6 +118,18 @@ class TicketHistoryController extends Controller
                 });
             })
             ->count();
+
+        $tabCounts = [
+            'semua' => $totalOwnedCount,
+            'peminjaman_fasilitas' => $activeFacilityCount,
+        ];
+
+        $page = max(1, (int) LengthAwarePaginator::resolveCurrentPage());
+        $perPage = 10;
+        $tickets = null;
+        $total = 0;
+        $latestTicketId = null;
+        $pageSignatureRows = [];
 
         if ($tab === 'peminjaman_fasilitas') {
             $query = Ticket::query()
@@ -148,7 +194,7 @@ class TicketHistoryController extends Controller
                 });
             }
 
-            $items = $query->orderByDesc('created_at')->get()->map(function (Ticket $t) use ($user, $now): Ticket {
+            $items = $query->orderByDesc('created_at')->orderByDesc('id')->get()->map(function (Ticket $t) use ($user, $now): Ticket {
                 $isLoan = EquipmentLoanService::isLoanTicket($t);
                 $loanSummary = $isLoan ? EquipmentLoanService::extractLoanSummary($t, $now) : null;
                 $bookingSummary = BookingService::extractBookingSummary($t, $user, $now);
@@ -186,23 +232,32 @@ class TicketHistoryController extends Controller
                         return $rA <=> $rB;
                     }
 
-                    return ($b->created_at?->timestamp ?? 0) <=> ($a->created_at?->timestamp ?? 0);
+                    $timeCmp = ($b->created_at?->timestamp ?? 0) <=> ($a->created_at?->timestamp ?? 0);
+                    if ($timeCmp !== 0) {
+                        return $timeCmp;
+                    }
+
+                    return (int) $b->id <=> (int) $a->id;
                 })->values();
             }
 
-            $perPage = 10;
-            $currentPage = LengthAwarePaginator::resolveCurrentPage();
-            $tickets = (new LengthAwarePaginator(
-                $items->slice(($currentPage - 1) * $perPage, $perPage)->values(),
-                $items->count(),
-                $perPage,
-                $currentPage,
-                ['path' => $request->url()]
-            ))->withQueryString();
+            $total = $items->count();
+            $latestTicketId = $items->first()?->id ? (int) $items->first()->id : null;
+            $pageItems = $items->slice(($page - 1) * $perPage, $perPage)->values();
+
+            $pageSignatureRows = $pageItems->map(fn (Ticket $t): string => $this->formatHistoryRowSignature($t))->all();
+
+            if (! $forPoll) {
+                $tickets = (new LengthAwarePaginator(
+                    $pageItems,
+                    $total,
+                    $perPage,
+                    $page,
+                    ['path' => $request->url()]
+                ))->withQueryString();
+            }
         } else {
-            $query = Ticket::query()
-                ->where($applyUserOwnedScope)
-                ->with(['unit', 'subUnit', 'booking']);
+            $query = Ticket::query()->where($applyUserOwnedScope);
 
             // Filter status
             if ($request->has('status') && $request->status) {
@@ -229,22 +284,83 @@ class TicketHistoryController extends Controller
                 });
             }
 
-            $tickets = $query->orderByDesc('created_at')
-                ->paginate(10)
-                ->withQueryString();
+            $orderedQuery = (clone $query)
+                ->orderByDesc('created_at')
+                ->orderByDesc('id');
+
+            if ($forPoll) {
+                $total = (clone $query)->count();
+                $latestTicketId = (clone $orderedQuery)->limit(1)->value('tickets.id');
+                $latestTicketId = $latestTicketId !== null ? (int) $latestTicketId : null;
+
+                $pageItems = $orderedQuery
+                    ->with('booking:id,ticket_id,status,updated_at')
+                    ->offset(($page - 1) * $perPage)
+                    ->limit($perPage)
+                    ->get([
+                        'tickets.id',
+                        'tickets.status',
+                        'tickets.assigned_admin_id',
+                        'tickets.assignment_queued_at',
+                        'tickets.updated_at',
+                        'tickets.diserahkan_at',
+                        'tickets.pengembalian_diajukan_at',
+                        'tickets.dikembalikan_at',
+                    ]);
+
+                $pageSignatureRows = $pageItems->map(fn (Ticket $t): string => $this->formatHistoryRowSignature($t))->all();
+            } else {
+                $tickets = $orderedQuery
+                    ->with(['unit', 'subUnit', 'booking'])
+                    ->paginate($perPage)
+                    ->withQueryString();
+
+                $total = $tickets->total();
+                $latestTicketId = $page === 1
+                    ? ($tickets->getCollection()->first()?->id ? (int) $tickets->getCollection()->first()->id : null)
+                    : ((clone $orderedQuery)->limit(1)->value('tickets.id') !== null ? (int) (clone $orderedQuery)->limit(1)->value('tickets.id') : null);
+
+                $pageSignatureRows = $tickets->getCollection()
+                    ->map(fn (Ticket $t): string => $this->formatHistoryRowSignature($t))
+                    ->all();
+            }
         }
 
-        return Inertia::render('User/Tiket/Riwayat', [
-            'tickets' => $tickets,
-            'filters' => $request->only('status', 'date_from', 'date_to', 'search', 'tab', 'facility_type', 'facility_stage'),
-            'statuses' => ['open', 'on_proses', 'pending', 'solve', 'reject', 'dibatalkan', 'waiting_approval', 'need_revision'],
-            'currentTab' => $tab,
+        $pollSignature = sha1((string) json_encode([
+            'tab' => $tab,
+            'facility_type' => $facilityType,
+            'facility_stage' => $facilityStage,
+            'page' => $page,
+            'total' => $total,
+            'tab_counts' => $tabCounts,
+            'page_rows' => $pageSignatureRows,
+        ]));
+
+        return [
+            'tab' => $tab,
             'facilityType' => $facilityType,
             'facilityStage' => $facilityStage,
-            'tabCounts' => [
-                'semua' => $totalOwnedCount,
-                'peminjaman_fasilitas' => $activeFacilityCount,
-            ],
+            'tickets' => $tickets,
+            'total' => $total,
+            'latestTicketId' => $latestTicketId,
+            'tabCounts' => $tabCounts,
+            'pollSignature' => $pollSignature,
+        ];
+    }
+
+    private function formatHistoryRowSignature(Ticket $t): string
+    {
+        return implode('|', [
+            $t->id,
+            $t->status ?? '',
+            $t->assigned_admin_id ?? '',
+            $t->assignment_queued_at?->toIso8601String() ?? '',
+            $t->updated_at?->toIso8601String() ?? '',
+            $t->diserahkan_at?->toIso8601String() ?? '',
+            $t->pengembalian_diajukan_at?->toIso8601String() ?? '',
+            $t->dikembalikan_at?->toIso8601String() ?? '',
+            $t->booking?->status ?? '',
+            $t->booking?->updated_at?->toIso8601String() ?? '',
         ]);
     }
 

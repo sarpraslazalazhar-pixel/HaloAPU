@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOD-02`  
 > **Cakupan Peran:** User (Pengaju), Operator, Koordinator, Admin, Super Admin  
-> **Terakhir Diperbarui:** 2026-12-17  
+> **Terakhir Diperbarui:** 2026-12-18  
 > **Status:** Aktif
 
 ---
@@ -35,6 +35,10 @@ Modul ini merupakan inti operasional HaloAPU yang menangani pengajuan permintaan
 - **Triage & Penugasan Operator**:
   - Pengaturan **Prioritas** (`Rendah`, `Sedang`, `Tinggi`, `Urgen`) memicu kalkulasi ulang tenggat SLA (`SlaCalculator::updatePriorityDeadlines()`) dan penyesuaian urutan antrean. Endpoint Mobile API (`POST /api/tickets`, `PATCH /api/tickets/{id}/priority`) dan `TicketFormEditor` memvalidasi serta menormalisasi alias Inggris/legacy (`low`/`normal`/`medium`/`high`/`urgent`) ke label kanonik (`Rendah`/`Sedang`/`Tinggi`/`Urgen`) dengan default `'Sedang'`.
   - Penugasan operator (`assignOperator`) dibatasi bagi `superadmin`/`Super Admin` atau `Koordinator` (`isCoordinator()`). Operator yang dipilih wajib terdaftar pada `units` terkait tiket tersebut (`operator->units()`).
+- **Live Auto-Update Daftar Tiket, Kembali Auto-Refresh & Pembaca Data Pengajuan**:
+  - Halaman daftar tiket Admin (`/admin/tiket`) dan Riwayat Tiket User (`/tiket/riwayat`) diperbarui otomatis tanpa refresh manual melalui `useTicketListRealtime.ts` yang menggabungkan broadcast instan `TicketListUpdated` (channel privat `admin.tickets` dan `App.Models.User.{id}`) dengan fallback *signature polling* ringan (`GET /admin/tiket/poll`, `GET /tiket/riwayat/poll`) setiap 5 detik saat tab aktif (aman untuk shared hosting cPanel tanpa Reverb). Ketika signature berubah, hook melakukan Inertia partial reload (`only`, `async: true`, `showProgress: false`, dengan prop statis dievaluasi lazy) serta menyorot baris tiket baru masuk dan menampilkan banner halaman 1 bila pengguna sedang berada di halaman paginasi > 1.
+  - Tombol **Kembali** pada Detail Tiket Admin dan User menggunakan `navigateBackFromTicketDetail()` (`ticketReturnNavigation.ts`) yang melacak URL asal (beserta tab & filter aktif) melalui `router.on('navigate')` dan menavigasi dengan `router.visit(url, { fresh: true, preserveState: false })` menggantikan `window.history.back()`, sehingga tiket baru langsung tampak setelah kembali; hook `useTicketListRealtime` juga otomatis menyinkronkan ulang pada `popstate`/`pageshow` bila pengguna memakai tombol *Back* browser.
+  - Kartu dan setiap baris **Data Pengajuan** (Admin & User Detail Tiket) dapat diklik — selain tombol cepat **Baca Data Pengajuan** / **Baca Pengajuan** di header detail tiket — untuk membuka modal pembaca lebar `SubmissionDataReaderDialog.tsx` yang dilengkapi kontrol ukuran teks (`A-`/`A+` persisten di `localStorage`), pencarian & filter *Hanya yang terisi*, tombol salin per field/semua, serta pratinjau lampiran `AttachmentViewer` terintegrasi.
 
 ### 2.3 Antrean Kerja Petugas & Jam Kerja Operasional (`TicketWorkQueue`)
 - **Aturan 1 Tiket Aktif per Petugas**: Setiap petugas hanya dapat memegang **1 slot tiket aktif** (`status` di `open`, `on_proses`, `need_revision`, atau tiket `pending` yang dijeda jam kerja dan tidak sedang mengantre).
@@ -106,10 +110,10 @@ Modul ini merupakan inti operasional HaloAPU yang menangani pengajuan permintaan
 | :--- | :--- | :--- | :--- | :--- |
 | `GET`/`POST` | `/tiket/buat`, `/tiket` | `tiket.create`, `tiket.store` | `User\TicketWizardController@create`, `@store` | `auth` |
 | `GET`/`POST` | `/tiket/buat-banyak` | `tiket.bulk.create`, `tiket.bulk.store` | `User\BulkTicketController@create`, `@store` | `auth` |
-| `GET` | `/tiket/riwayat`, `/tiket/{ticket}`, `/tiket/{ticket}/logs/poll` | `tiket.riwayat`, `tiket.show`, `tiket.logs.poll` | `User\TicketHistoryController@index`, `@show`, `@pollLogs` | `auth` |
+| `GET` | `/tiket/riwayat`, `/tiket/riwayat/poll`, `/tiket/{ticket}`, `/tiket/{ticket}/logs/poll` | `tiket.riwayat`, `tiket.riwayat.poll`, `tiket.show`, `tiket.logs.poll` | `User\TicketHistoryController@index`, `@poll`, `@show`, `@pollLogs` | `auth` |
 | `POST`/`PATCH` | `/tiket/{ticket}/reply`, `/balas/{log}`, `/accept-result`, `/request-revision`, `/batal` | `tiket.reply`, `.reply.update`, `.accept-result`, `.request-revision`, `.batal` | `User\TicketHistoryController` | `auth` |
 | `GET` | `/tiket/download/{attachment}`, `/view/{attachment}`, `/lampiran/{attachment}/preview` | `tiket.download`, `.view`, `.preview` | `User\TicketHistoryController` | `auth` |
-| `GET`/`POST` | `/admin/tiket`, `/admin/tiket/buat`, `/admin/tiket/aktif` | `admin.tiket.index`, `.create`, `.store`, `.aktif` | `Admin\TicketController` | `auth:admin` |
+| `GET`/`POST` | `/admin/tiket`, `/admin/tiket/poll`, `/admin/tiket/buat`, `/admin/tiket/aktif` | `admin.tiket.index`, `.poll`, `.create`, `.store`, `.aktif` | `Admin\TicketController` | `auth:admin` |
 | `GET`/`POST`/`PATCH` | `/admin/tiket/{ticket}/*` (`logs/poll`, `reply`, `balas/{log}`, `assign`, `status`, `enqueue`, `kerjakan-sekarang`, `resume-work`, `priority`, `antrean`, `form`, `cancel-booking`, `batal`) | `admin.tiket.*` | `Admin\TicketController` | `auth:admin` |
 | `GET`/`POST` | `/admin/tickets/bulk-create`, `/admin/tickets/bulk-store` | `admin.tickets.bulk.create`, `.store` | `Admin\BulkTicketController@create`, `@store` | `auth:admin,web`, `role:Admin\|superadmin\|Super Admin,admin` |
 | `GET`/`POST`/`PATCH` | `/api/tickets`, `/api/tickets/{id}`, `/api/tickets/{id}/reply`, `reply/{logId}`, `assign`, `cancel`, `cancel-booking`, `accept`, `revision`, `status`, `enqueue`, `activate-from-queue`, `resume-work`, `priority`, `form` | — | `Api\TicketController` | `auth:sanctum`, `EnsureUserAccountActive:api` |
@@ -119,13 +123,13 @@ Modul ini merupakan inti operasional HaloAPU yang menangani pengajuan permintaan
 - **Requests & Support**: `app/Http/Requests/BulkStoreTicketRequest.php`, `app/Support/UploadValidation.php`.
 - **Services**: `AdminTicketCreator`, `TicketStatusService`, `TicketWorkQueue`, `TicketFormEditor`, `DocumentContentService`, `TicketChatBridgeService`.
 - **Models & Tabel**: `Ticket` (`tickets`), `TicketLog` (`ticket_logs`), `TicketAttachment` (`ticket_attachments`), `TicketEditHistory` (`ticket_edit_histories`).
-- **Events & Notifications**: `ActiveAssignedTicketChanged`, `TicketMessagePosted`, `TicketMessageEdited`; `TicketCreatedUserNotification`, `TicketCreatedAdminNotification`, `TicketAssignedOperatorNotification`, `TicketStatusUpdatedNotification`, `TicketStatusUpdatedOperatorNotification`, `TicketCommentPushNotification`, `RevisionRequestedNotification`, `TicketFormEditedNotification`, `TicketWorkHoursNotification`, `TicketWorkloadReviewRequestedNotification`.
+- **Events & Notifications**: `ActiveAssignedTicketChanged`, `TicketListUpdated`, `TicketMessagePosted`, `TicketMessageEdited`; `TicketCreatedUserNotification`, `TicketCreatedAdminNotification`, `TicketAssignedOperatorNotification`, `TicketStatusUpdatedNotification`, `TicketStatusUpdatedOperatorNotification`, `TicketCommentPushNotification`, `RevisionRequestedNotification`, `TicketFormEditedNotification`, `TicketWorkHoursNotification`, `TicketWorkloadReviewRequestedNotification`.
 - **Frontend Pages & Components**:
   - `resources/js/Pages/User/Tiket/{Wizard,BulkCreate,Riwayat,Detail}.tsx`
   - `resources/js/Pages/Admin/Tiketing/{Index,Create,BulkCreate,Detail}.tsx`
-  - `resources/js/Components/{ActiveAssignedTicket,AttachmentViewer,EditTicketFormDialog,FileDropzone,StatusBadge,Stepper,TicketAttachmentList,TicketEditHistory,TicketTimeline,TicketWorkHoursNotice,ZoomableImageViewer}.tsx`
+  - `resources/js/Components/{ActiveAssignedTicket,AttachmentViewer,EditTicketFormDialog,FileDropzone,StatusBadge,Stepper,SubmissionDataReaderDialog,TicketAttachmentList,TicketEditHistory,TicketTimeline,TicketWorkHoursNotice,ZoomableImageViewer}.tsx`
   - `resources/js/Components/Tickets/BulkTicketBoard.tsx`
-  - `resources/js/hooks/useTicketRealtime.ts`, `resources/js/lib/localAttachment.tsx`
+  - `resources/js/hooks/{useTicketRealtime,useTicketListRealtime}.ts`, `resources/js/lib/{localAttachment,ticketReturnNavigation}.ts` (`localAttachment.tsx`)
 
 ---
 
@@ -137,7 +141,7 @@ Modul ini merupakan inti operasional HaloAPU yang menangani pengajuan permintaan
   - `tests/Feature/{TicketWorkQueueTest,TicketQueueSwapTest,TicketWorkHoursTest}.php`
   - `tests/Feature/{AdminTicketFilterTest,AdminSelfTicketCancelTest,AdminStatusNoteOptionalTest,TicketCancelVsRejectTest}.php`
   - `tests/Feature/{BulkTicketTest,TicketCommentEditTest,TicketReplyAttachmentOnlyTest,AttachmentUploadLimitTest,ApiTicketIdempotencyTest,ApiServiceAndRequiredFieldsTest,DocumentReaderAndPreviewTest,LegacyAttachmentFallbackTest}.php`
-  - `tests/Feature/{TicketAssignedBroadcastPayloadTest,TicketAssignedNotificationTest,TicketRealtimePollAndChannelTest,TicketSourceTest,MobileSlaPriorityTest}.php`
+  - `tests/Feature/{TicketAssignedBroadcastPayloadTest,TicketAssignedNotificationTest,TicketListRealtimePollTest,TicketRealtimePollAndChannelTest,TicketSourceTest,MobileSlaPriorityTest}.php`
 
 ---
 
@@ -152,6 +156,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-18 | `Feat` | Tambahkan live auto-update daftar tiket (`TicketListUpdated` + endpoint poll ringan `/admin/tiket/poll` & `/tiket/riwayat/poll` + `useTicketListRealtime.ts` dengan partial reload Inertia), navigasi tombol Kembali auto-refresh (`ticketReturnNavigation.ts` dengan `fresh: true`), serta modal pembaca Data Pengajuan yang dapat diklik (`SubmissionDataReaderDialog.tsx`) pada Detail Tiket Admin & User. | `TicketListUpdated.php`, `Admin/TicketController.php`, `User/TicketHistoryController.php`, `useTicketListRealtime.ts`, `ticketReturnNavigation.ts`, `SubmissionDataReaderDialog.tsx`, `TicketListRealtimePollTest.php` |
 | 2026-12-17 | `Fix` | Tambahkan validasi field wajib dinamis & lampiran wajib bercabang (`isApiFieldVisible()`, `validateRequiredApiFields()`) pada `POST /api/tickets` sehingga pengajuan API/antrean offline tanpa isi form wajib ditolak HTTP `422`. | `Api/TicketController.php`, `ApiServiceAndRequiredFieldsTest.php` |
 | 2026-12-16 | `Fix` | Tambah *read-only fallback* terotorisasi di `DocumentContentService` (memeriksa disk privat `attachments` dahulu lalu fallback ke disk `public` khusus prefix `ticket-attachments/` & `chat_attachments/`/`chat-attachments/`) dan terapkan pada seluruh endpoint unduhan/view/pratinjau tiket, Mobile API, HaloAPU AI, serta SPARC agar lampiran lama langsung terbaca kembali sebelum maupun sesudah `attachments:privatize` tanpa membuka URL publik `/storage/`. | `DocumentContentService.php`, `Admin/TicketController.php`, `User/TicketHistoryController.php`, `SparcIntegrationController.php`, `LegacyAttachmentFallbackTest.php` |
 | 2026-12-16 | `Fix` | Normalisasi `priority` pada Mobile API (`POST /api/tickets`, `PATCH /api/tickets/{id}/priority`) dan `TicketFormEditor` (memetakan `'normal'`/`'medium'`/`'low'`/`'high'`/`'urgent'` ke `Rendah`/`Sedang`/`Tinggi`/`Urgen`, default `'Sedang'`) agar perhitungan SLA maupun edit form tidak jatuh ke fallback 60 menit atau gagal validasi prioritas. | `Api/TicketController.php`, `TicketFormEditor.php`, `MobileSlaPriorityTest.php` |

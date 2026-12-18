@@ -19,8 +19,14 @@ import {
   hasDraggedFiles,
   validateTicketAttachments,
 } from '@/lib/localAttachment';
-import { AttachmentViewer } from '@/Components/AttachmentViewer';
-import { ArrowLeft, XCircle, Eye, CheckCircle2, Clock, Paperclip, Info, MessageSquare, UploadCloud } from 'lucide-react';
+import { ArrowLeft, XCircle, Eye, CheckCircle2, Clock, Paperclip, Info, MessageSquare, UploadCloud, Maximize2 } from 'lucide-react';
+import {
+  SubmissionDataReaderDialog,
+  renderSubmissionFieldValue,
+  shouldIgnoreSubmissionClick,
+} from '@/Components/SubmissionDataReaderDialog';
+import { navigateBackFromTicketDetail } from '@/lib/ticketReturnNavigation';
+import type { FormField } from '@/types';
 import { TicketChatBox } from '@/Components/TicketChatBox';
 import { CsatDialog } from '@/Components/CsatDialog';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
@@ -56,6 +62,8 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
  const revAttachmentError = getFirstFieldError(errorsRev, 'general_attachments');
  const replyAttachmentError = getFirstFieldError(errorsReply, 'general_attachments');
  const [showRevForm, setShowRevForm] = useState(false);
+ const [readerOpen, setReaderOpen] = useState(false);
+ const [readerFieldId, setReaderFieldId] = useState<number | null>(null);
  const [showConfirm, setShowConfirm] = useState(false);
  const [showFinishBookingConfirm, setShowFinishBookingConfirm] = useState(false);
  const [editorOpen, setEditorOpen] = useState(false);
@@ -305,67 +313,22 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
    router.patch(route('tiket.batal', ticket.id));
  };
 
- const renderFormValue = (field: any) => {
-   if (field.tipe_field === 'upload_gambar' || field.tipe_field === 'upload_file') {
-     const fieldAttachments = ticket.attachments?.filter((a: any) => a.field_id == field.id);
-
-     return fieldAttachments && fieldAttachments.length > 0 ? (
-       <div className="flex flex-col gap-2 mt-1">
-         {fieldAttachments.map((attachment: any) => (
-           <AttachmentViewer key={attachment.id} attachment={attachment} viewRoute="tiket.view" downloadRoute="tiket.download" previewRoute="tiket.preview">
-             <button type="button" className="text-blue-600 hover:underline flex items-center gap-1 text-sm text-left">
-               <Eye className="w-4 h-4 flex-shrink-0" /> <span className="truncate">{attachment.original_name}</span>
-             </button>
-           </AttachmentViewer>
-         ))}
-       </div>
-     ) : '-';
-   }
-
-   const value = ticket.form_data?.[field.id];
-
-   if (value === undefined || value === null || value === '') return '-';
-
-   if (field.tipe_field === 'nominal_rp') {
-     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(value) || 0);
-   }
-
-    if (field.tipe_field === 'checkbox') return value ? 'Ya' : 'Tidak';
-
-    if (field.tipe_field === 'multi_pilih' && Array.isArray(value)) return value.join(', ');
-    
-    const stringValue = String(value);
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
-
-    if (urlRegex.test(stringValue)) {
-      const parts = stringValue.split(urlRegex);
-
-      return (
-        <>
-          {parts.map((part, i) => {
-            if (part.match(/^https?:\/\//)) {
-              return (
-                <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline break-all">
-                  {part}
-                </a>
-              );
-            }
-
-            return <span key={i}>{part}</span>;
-          })}
-        </>
-      );
-    }
-    
-    return stringValue;
-  };
+ const renderFormValue = (field: FormField) =>
+   renderSubmissionFieldValue(field, {
+     formData: ticket.form_data,
+     attachments: ticket.attachments,
+     viewRoute: 'tiket.view',
+     downloadRoute: 'tiket.download',
+     previewRoute: 'tiket.preview',
+   });
 
   const handleBack = () => {
-    if (typeof window !== 'undefined' && window.history.length > 1) {
-      window.history.back();
-    } else {
-      router.visit(route('tiket.riwayat'));
-    }
+    navigateBackFromTicketDetail('user', route('tiket.riwayat'));
+  };
+
+  const openSubmissionReader = (fieldId: number | null = null) => {
+    setReaderFieldId(fieldId);
+    setReaderOpen(true);
   };
 
   const chatReplyCount = useMemo(
@@ -397,6 +360,14 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
            <p className="text-slate-500 mt-1">Dibuat pada {formatDateId(ticket.created_at)}</p>
          </div>
          <div className="flex flex-wrap items-center gap-2">
+           <Button
+             type="button"
+             variant="outline"
+             onClick={() => openSubmissionReader(null)}
+             className="border-sky-200 bg-sky-50/70 text-sky-800 hover:bg-sky-100"
+           >
+             <Maximize2 className="h-4 w-4 mr-1.5" /> Baca Pengajuan
+           </Button>
            {showCsat && (
              <CsatDialog ticketId={ticket.id} existingRating={ticket.csat?.rating} existingKomentar={ticket.csat?.komentar} />
            )}
@@ -707,20 +678,65 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
                </CardContent>
              </Card>
 
-             <Card className="md:col-span-2">
-               <CardHeader>
-                 <CardTitle>Isian Form</CardTitle>
+             <Card
+               className="md:col-span-2 transition-colors hover:border-sky-300"
+               onClick={(e) => {
+                 if (!shouldIgnoreSubmissionClick(e.target)) {
+                   openSubmissionReader(null);
+                 }
+               }}
+             >
+               <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+                 <div className="space-y-0.5">
+                   <CardTitle>Data Pengajuan</CardTitle>
+                   <p className="text-xs text-slate-400">Klik baris pengajuan untuk membaca lebih jelas</p>
+                 </div>
+                 <Button
+                   type="button"
+                   variant="outline"
+                   size="sm"
+                   onClick={(e) => {
+                     e.stopPropagation();
+                     openSubmissionReader(null);
+                   }}
+                   className="h-8 shrink-0 gap-1.5 text-xs"
+                 >
+                   <Maximize2 className="h-3.5 w-3.5" />
+                   Perbesar
+                 </Button>
                </CardHeader>
-               <CardContent className="space-y-4">
+               <CardContent className="space-y-2">
                  {formFields?.length > 0 ? (
-                   formFields.map((field) => (
-                     <div key={field.id}>
-                       <span className="text-sm text-slate-500">{field.label}:</span>
-                       <p className="font-medium mt-1 whitespace-pre-wrap wrap-anywhere">
-                         {renderFormValue(field)}
-                       </p>
-                     </div>
-                   ))
+                   <dl className="divide-y divide-slate-100">
+                     {formFields.map((field: FormField) => (
+                       <div
+                         key={field.id}
+                         role="button"
+                         tabIndex={0}
+                         onClick={(e) => {
+                           e.stopPropagation();
+
+                           if (!shouldIgnoreSubmissionClick(e.target)) {
+                             openSubmissionReader(field.id);
+                           }
+                         }}
+                         onKeyDown={(e) => {
+                           if (e.key === 'Enter' || e.key === ' ') {
+                             e.preventDefault();
+                             e.stopPropagation();
+                             openSubmissionReader(field.id);
+                           }
+                         }}
+                         className="group -mx-2 cursor-pointer rounded-lg px-2 py-3 transition-colors hover:bg-sky-50/60 focus-visible:outline-2 focus-visible:outline-sky-600"
+                       >
+                         <dt className="text-sm text-slate-500">{field.label}:</dt>
+                         <dd className="mt-1 flex items-start justify-between gap-3 font-medium text-slate-900 whitespace-pre-wrap wrap-anywhere">
+                           <div className="min-w-0 flex-1">{renderFormValue(field)}</div>
+                           <Maximize2 className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-300 opacity-0 transition-opacity group-hover:text-sky-600 group-hover:opacity-100" />
+                         </dd>
+                       </div>
+                     ))}
+                   </dl>
                  ) : (
                    <p className="text-slate-500">Tidak ada data form yang diisi.</p>
                  )}
@@ -890,6 +906,17 @@ export default function Detail({ ticket, formFields, maxRevisions, work_hours, i
          </div>
        )}
      </dialog>
+     <SubmissionDataReaderDialog
+       open={readerOpen}
+       onOpenChange={setReaderOpen}
+       ticket={ticket}
+       formFields={formFields || []}
+       viewRoute="tiket.view"
+       downloadRoute="tiket.download"
+       previewRoute="tiket.preview"
+       focusedFieldId={readerFieldId}
+       showRequesterMeta={false}
+     />
    </UserLayout>
  );
 }

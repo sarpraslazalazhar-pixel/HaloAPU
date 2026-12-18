@@ -24,6 +24,7 @@ use App\Http\Controllers\Admin\TicketController;
 use App\Http\Controllers\Admin\UnitController;
 use App\Http\Controllers\Admin\UnitOrganisasiController;
 use App\Http\Controllers\Admin\UserManagementController;
+use App\Http\Controllers\Admin\WebUpdateController;
 use App\Http\Controllers\Api\DropdownController;
 use App\Http\Controllers\Auth\AdminLoginController;
 use App\Http\Controllers\Auth\ForgotPasswordController;
@@ -35,6 +36,7 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\IbadahController;
 use App\Http\Controllers\MonitorController;
 use App\Http\Controllers\TvDashboardController;
+use App\Http\Controllers\WebUpdateFeedController;
 use App\Http\Controllers\User\DashboardController;
 use App\Http\Controllers\User\ProfileController;
 use App\Http\Controllers\User\TicketHistoryController;
@@ -132,6 +134,7 @@ Route::middleware('auth')->group(function () {
 
     // Ticket History
     Route::get('/tiket/riwayat', [TicketHistoryController::class, 'index'])->name('tiket.riwayat');
+    Route::get('/tiket/riwayat/poll', [TicketHistoryController::class, 'poll'])->name('tiket.riwayat.poll');
     Route::get('/tiket/{ticket}', [TicketHistoryController::class, 'show'])->name('tiket.show');
     Route::get('/tiket/{ticket}/logs/poll', [TicketHistoryController::class, 'pollLogs'])->name('tiket.logs.poll');
     Route::post('/tiket/{ticket}/reply', [TicketHistoryController::class, 'reply'])->name('tiket.reply');
@@ -192,6 +195,12 @@ Route::middleware('auth')->group(function () {
         Route::patch('{id}/done', [NotificationController::class, 'markAsDone'])->name('done');
         Route::delete('{id}', [NotificationController::class, 'destroy'])->name('destroy');
         Route::post('mark-all-read', [NotificationController::class, 'markAllAsRead'])->name('mark-all-read');
+    });
+
+    // Web Updates User Feed
+    Route::prefix('web-updates')->name('web-updates.')->group(function () {
+        Route::get('/feed', [WebUpdateFeedController::class, 'userFeed'])->name('feed');
+        Route::post('/mark-read', [WebUpdateFeedController::class, 'userMarkRead'])->name('mark-read');
     });
 });
 
@@ -305,6 +314,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
                 Route::delete('/{appRelease}', [AppReleaseController::class, 'destroy'])->name('destroy');
             });
 
+            Route::prefix('web-updates')->name('web-updates.')->group(function () {
+                Route::post('/', [WebUpdateController::class, 'store'])->name('store');
+                Route::put('/{webUpdate}', [WebUpdateController::class, 'update'])->name('update');
+                Route::patch('/{webUpdate}/toggle-publish', [WebUpdateController::class, 'togglePublish'])->name('toggle-publish');
+                Route::delete('/{webUpdate}', [WebUpdateController::class, 'destroy'])->name('destroy');
+            });
+
             // System Optimization (protected — admin only)
             Route::get('/system/optimize', function () {
                 Artisan::call('config:cache');
@@ -402,9 +418,16 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('mark-all-read', [NotificationController::class, 'markAllAsRead'])->name('mark-all-read');
         });
 
+        // Web Updates Admin Feed
+        Route::prefix('web-updates')->name('web-updates.')->group(function () {
+            Route::get('/feed', [WebUpdateFeedController::class, 'adminFeed'])->name('feed');
+            Route::post('/mark-read', [WebUpdateFeedController::class, 'adminMarkRead'])->name('mark-read');
+        });
+
         // Tiketing Admin
         Route::prefix('tiket')->name('tiket.')->group(function () {
             Route::get('/', [TicketController::class, 'index'])->name('index');
+            Route::get('/poll', [TicketController::class, 'poll'])->name('poll');
             Route::get('/buat', [TicketController::class, 'create'])->name('create');
             Route::post('/', [TicketController::class, 'store'])->name('store');
             Route::get('/download/{attachment}', [TicketController::class, 'downloadAttachment'])->name('download');

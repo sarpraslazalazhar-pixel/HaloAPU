@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { DataTable } from '@/Components/DataTable';
@@ -8,6 +8,7 @@ import { Pagination } from '@/Components/Pagination';
 import { Button } from '@/Components/ui/button';
 import { DateRangePicker } from '@/Components/ui/date-range-picker';
 import { AlertTriangle, ArrowDown, ArrowUp, Building2, Car, CheckCircle2, ChevronDown, Eye, Filter, Inbox, PackageCheck, Paperclip, Play, Plus, Search, Send, UserCheck, X, XCircle } from 'lucide-react';
+import { useTicketListRealtime } from '@/hooks/useTicketListRealtime';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
 import {
   HandoverEquipmentModal,
@@ -143,7 +144,7 @@ function resolveBookingBadgeStyle(statusLabel?: string): string {
  }
 }
 
-export default function TicketIndex({ tickets, filters, units, divisiList, orgUnitList, operators = [], currentTab = 'masuk', canViewEquipmentLoans = false, isEquipmentLoanManager = false, isPersonalFacilityTab = false, myPendingReturnCount = 0, loanStage = 'aktif', loanStageCounts = {}, tabCounts, operatorLoads = [], canBulkCreate = false, assignedToMeCount = 0 }: { tickets: any; filters: any; units: any; divisiList: any; orgUnitList: any; operators?: OperatorOption[]; currentTab?: string; canViewEquipmentLoans?: boolean; isEquipmentLoanManager?: boolean; isPersonalFacilityTab?: boolean; myPendingReturnCount?: number; loanStage?: string | null; loanStageCounts?: Record<string, number>; tabCounts: any; operatorLoads?: OperatorLoad[]; canBulkCreate?: boolean; assignedToMeCount?: number }) {
+export default function TicketIndex({ tickets, filters, units, divisiList, orgUnitList, operators = [], currentTab = 'masuk', canViewEquipmentLoans = false, isEquipmentLoanManager = false, isPersonalFacilityTab = false, myPendingReturnCount = 0, loanStage = 'aktif', loanStageCounts = {}, tabCounts, operatorLoads = [], canBulkCreate = false, assignedToMeCount = 0, pollSignature }: { tickets: any; filters: any; units: any; divisiList: any; orgUnitList: any; operators?: OperatorOption[]; currentTab?: string; canViewEquipmentLoans?: boolean; isEquipmentLoanManager?: boolean; isPersonalFacilityTab?: boolean; myPendingReturnCount?: number; loanStage?: string | null; loanStageCounts?: Record<string, number>; tabCounts: any; operatorLoads?: OperatorLoad[]; canBulkCreate?: boolean; assignedToMeCount?: number; pollSignature?: string }) {
  const { auth } = usePage<{ auth?: { admin?: { id?: number } } }>().props;
  const currentAdminId = auth?.admin?.id ?? null;
 
@@ -190,6 +191,48 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  const [reportReturnModalTicket, setReportReturnModalTicket] = useState<EquipmentLoanModalTarget | null>(null);
 
  const activeLoanStage = loanStage || 'aktif';
+ const currentPage = Number(tickets?.current_page ?? 1);
+
+ const currentTicketIds = useMemo(() => {
+  const list = Array.isArray(tickets?.data) ? tickets.data : [];
+
+  return list.map((item: Ticket) => item.id);
+ }, [tickets?.data]);
+
+ const currentTabKey = useMemo(
+  () => `${currentTab}|${activeLoanStage}|${currentPage}|${JSON.stringify(filters ?? {})}`,
+  [currentTab, activeLoanStage, currentPage, filters]
+ );
+
+ const {
+  newlyArrivedIds,
+  hasNewerOnFirstPage,
+  clearNewerBanner,
+ } = useTicketListRealtime({
+  pollUrl: route('admin.tiket.poll'),
+  pollSignature,
+  onlyProps: [
+   'tickets',
+   'tabCounts',
+   'operatorLoads',
+   'assignedToMeCount',
+   'loanStageCounts',
+   'myPendingReturnCount',
+   'pollSignature',
+  ],
+  currentPage,
+  currentTicketIds,
+  currentTabKey,
+  adminId: currentAdminId,
+  paused: Boolean(
+   cancelTargetTicket ||
+   finishBookingTarget ||
+   swapTarget ||
+   handoverModalTicket ||
+   returnModalTicket ||
+   reportReturnModalTicket
+  ),
+ });
 
  const buildLoanModalTarget = (t: Ticket): EquipmentLoanModalTarget => ({
   id: t.id,
@@ -320,7 +363,20 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  );
  },
  },
- { key: 'id', header: 'ID Tiket', render: (t: Ticket) =>`#TKT-${formatTicketId(t.id)}`},
+ {
+  key: 'id',
+  header: 'ID Tiket',
+  render: (t: Ticket) => (
+   <div className="flex flex-wrap items-center gap-1.5">
+    <span>{`#TKT-${formatTicketId(t.id)}`}</span>
+    {newlyArrivedIds.includes(t.id) && (
+     <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+      Baru masuk
+     </span>
+    )}
+   </div>
+  ),
+ },
  { key: 'created_at', header: 'Tgl Pengajuan', render: (t: Ticket) => new Date(t.created_at).toLocaleDateString('id-ID') },
  {
  key: 'user',
@@ -450,7 +506,14 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
 
     return (
      <div className="space-y-1">
-      <div className="font-mono text-xs font-semibold text-slate-800">#TKT-{formatTicketId(t.id)}</div>
+      <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs font-semibold text-slate-800">
+       <span>#TKT-{formatTicketId(t.id)}</span>
+       {newlyArrivedIds.includes(t.id) && (
+        <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 font-sans text-[10px] font-semibold text-emerald-800">
+         Baru masuk
+        </span>
+       )}
+      </div>
       <div className="flex flex-wrap items-center gap-1">
        <StatusBadge status={t.status} />
        {isPersonalFacilityTab && isLoanRow && (
@@ -1045,11 +1108,33 @@ export default function TicketIndex({ tickets, filters, units, divisiList, orgUn
  </div>
  )}
 
+ {hasNewerOnFirstPage && currentPage > 1 && (
+  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-900">
+   <span>Ada tiket baru atau pembaruan di halaman 1.</span>
+   <Button
+    type="button"
+    size="sm"
+    variant="outline"
+    className="h-8 border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100"
+    onClick={() => {
+     clearNewerBanner();
+     applyFilter();
+    }}
+   >
+    Lihat halaman 1
+   </Button>
+  </div>
+ )}
+
  <DataTable
  columns={columns}
  data={tickets.data || []}
  keyExtractor={(t: Ticket) => t.id}
  rowClassName={(t: Ticket) => {
+  if (newlyArrivedIds.includes(t.id)) {
+   return 'bg-emerald-50/90 hover:bg-emerald-100/70 [&_td:first-child]:shadow-[inset_3px_0_0_0_#10b981] transition-colors';
+  }
+
   if (currentTab === 'peminjaman_alat' && t.needs_my_return) {
    return 'bg-amber-50/80 hover:bg-amber-100/70 [&_td:first-child]:shadow-[inset_3px_0_0_0_#d97706]';
   }

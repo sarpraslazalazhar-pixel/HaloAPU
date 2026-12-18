@@ -52,6 +52,7 @@ import { subscribe as subscribeChannel, type NotificationEvents } from '@/lib/re
 import PageTransition from '@/Components/PageTransition';
 import ActiveAssignedTicket from '@/Components/ActiveAssignedTicket';
 import NotificationBell from '@/Components/NotificationBell';
+import WebUpdateButton from '@/Components/WebUpdateButton';
 import { BottomNav } from '@/Components/BottomNav';
 import type { BottomNavItem } from '@/Components/BottomNav';
 import { useIdleTimer } from '@/hooks/useIdleTimer';
@@ -818,6 +819,8 @@ export default function AdminLayout({ children, title, hideBottomNav }: AdminLay
       </TooltipContent>
     </Tooltip>
   </TooltipProvider>
+
+  <WebUpdateButton portal="admin" />
 
   <NotificationBell />
 

@@ -26,6 +26,15 @@ class RoomVehicleBooking extends Model
         'user_confirmed_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        static::updated(function (self $booking): void {
+            if ($booking->wasChanged(['status', 'tanggal_mulai', 'tanggal_selesai', 'nama_aset', 'user_confirmation_status'])) {
+                $booking->ticket?->broadcastListUpdated('updated');
+            }
+        });
+    }
+
     public function ticket(): BelongsTo
     {
         return $this->belongsTo(Ticket::class);

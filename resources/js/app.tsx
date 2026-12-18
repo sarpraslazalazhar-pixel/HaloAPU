@@ -10,6 +10,7 @@ import {
   extractRateLimitMessage,
   handleSessionExpiredReload,
 } from './utils/sessionRecovery';
+import { recordTicketReturnUrl } from './lib/ticketReturnNavigation';
 
 const rawAppName = import.meta.env.VITE_APP_NAME;
 
@@ -48,12 +49,18 @@ router.on('httpException', (event) => {
   }
 });
 
+if (typeof window !== 'undefined') {
+  recordTicketReturnUrl(`${window.location.pathname}${window.location.search}`);
+}
+
 // Bersihkan inline background dari body saat navigasi SPA (misal setelah login)
-router.on('navigate', () => {
+router.on('navigate', (event) => {
   if (typeof document !== 'undefined') {
     document.body.style.backgroundImage = '';
     document.body.classList.remove('bg-cover', 'bg-center');
   }
+
+  recordTicketReturnUrl(event.detail.page.url);
 });
 
 createInertiaApp({

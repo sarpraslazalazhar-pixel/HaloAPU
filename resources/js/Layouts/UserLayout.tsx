@@ -26,6 +26,7 @@ import {
 } from "@/Components/ui/dropdown-menu";
 
 import NotificationBell from '@/Components/NotificationBell';
+import WebUpdateButton from '@/Components/WebUpdateButton';
 import { BottomNav } from '@/Components/BottomNav';
 import type { BottomNavItem } from '@/Components/BottomNav';
 import { motion } from 'framer-motion';
@@ -288,6 +289,7 @@ export default function UserLayout({ children, title, hideBottomNav }: UserLayou
             <HelpCircle className="h-4 w-4" />
           </Button>
         </Link>
+        <WebUpdateButton portal="user" />
  <NotificationBell />
  
  <DropdownMenu>

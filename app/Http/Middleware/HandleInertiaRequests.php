@@ -4,8 +4,9 @@ namespace App\Http\Middleware;
 
 use Illuminate\Http\Request;
 use Inertia\Middleware;
-use App\Models\User;
 use App\Models\Admin;
+use App\Models\User;
+use App\Models\WebUpdate;
 use App\Services\TicketWorkQueue;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -82,7 +83,28 @@ class HandleInertiaRequests extends Middleware
             ],
             'appConfig' => fn () => \App\Models\SystemConfig::getAppConfig(),
             'unread_chat_count' => fn () => $this->getUnreadChatCount($request),
+            'webUpdateSummary' => fn () => $this->getWebUpdateSummary($request),
         ]);
+    }
+
+    /**
+     * @return array{total_count: int, unread_count: int, popup_update: array<string, mixed>|null}|null
+     */
+    protected function getWebUpdateSummary(Request $request): ?array
+    {
+        if ($request->is('admin*')) {
+            $admin = $request->user('admin');
+
+            return $admin instanceof Admin
+                ? WebUpdate::summaryForReader('admin', (int) $admin->id)
+                : null;
+        }
+
+        $user = $request->user('web');
+
+        return $user instanceof User
+            ? WebUpdate::summaryForReader('user', (int) $user->id)
+            : null;
     }
 
     protected function getUnreadChatCount(Request $request): int

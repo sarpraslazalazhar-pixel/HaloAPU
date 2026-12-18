@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOD-06`  
 > **Cakupan Peran:** User (Pengaju), Operator, Koordinator, Admin, Super Admin  
-> **Terakhir Diperbarui:** 2026-12-16  
+> **Terakhir Diperbarui:** 2026-12-18  
 > **Status:** Aktif
 
 ---
@@ -111,8 +111,8 @@ Modul ini menyatukan komunikasi pesan (*live chat*) antara Pengaju dan Tim Layan
 ### Broadcast Events, Channels & Daftar Kelas Notification
 - **Broadcast Events (`app/Events/*.php`)**:
   - Chat & Timeline: `ChatMessageSent`, `ChatMessageEdited`, `ChatMessageDeleted`, `ChatMessageRead`, `UserTypingStatus`, `MessageSent`, `TicketMessagePosted`, `TicketMessageEdited`.
-  - Sidebar Operator: `ActiveAssignedTicketChanged`.
-- **Kanal Reverb (`routes/channels.php`)**: `App.Models.User.{id}`, `App.Models.Admin.{id}`, `chat.public_global`, `chat.conversation.{conversationId}`, `ticket.{ticketId}`, `chat.presence`.
+  - Daftar Tiket & Sidebar Operator: `TicketListUpdated`, `ActiveAssignedTicketChanged`.
+- **Kanal Reverb (`routes/channels.php`)**: `App.Models.User.{id}`, `App.Models.Admin.{id}`, `admin.tickets`, `chat.public_global`, `chat.conversation.{conversationId}`, `ticket.{ticketId}`, `chat.presence`.
 - **Kelas Notifikasi (`app/Notifications/*.php`)**:
   - Siklus Tiket: `TicketCreatedUserNotification`, `TicketCreatedAdminNotification`, `TicketAssignedOperatorNotification`, `TicketStatusUpdatedNotification`, `TicketStatusUpdatedOperatorNotification`, `RevisionRequestedNotification`, `TicketFormEditedNotification`, `TicketCommentPushNotification`, `TicketWorkHoursNotification`, `TicketWorkloadReviewRequestedNotification`.
   - Booking & Peminjaman Alat: `BookingReminderNotification`, `BookingUserConfirmationNotification`, `EquipmentReturnReportedNotification`.
@@ -155,6 +155,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-18 | `Feat` | Tambahkan broadcast event ringan `TicketListUpdated` (`ShouldBroadcastNow`) dan kanal privat `admin.tickets` (mendukung fallback cPanel via `shouldSkipBroadcast()`) untuk pembaruan daftar tiket otomatis secara real-time di Admin & User. | `TicketListUpdated.php`, `Ticket.php`, `RoomVehicleBooking.php`, `routes/channels.php`, `TicketListRealtimePollTest.php` |
 | 2026-12-16 | `Fix` | Terapkan *read-only fallback* terotorisasi lewat `DocumentContentService::downloadAttachment()` pada endpoint unduhan lampiran chat Web User, Web Admin, dan Mobile API (`GET /api/chat/attachments/{attachment}`, `/api/attachments/serve`) agar berkas chat legacy di disk `public` tetap terbaca sebelum `attachments:privatize` dijalankan. | `ChatController.php`, `Admin/ChatController.php`, `Api/ChatController.php`, `DocumentContentService.php`, `LegacyAttachmentFallbackTest.php` |
 | 2026-12-16 | `Feat` | Samakan aturan upload lampiran chat dengan `UploadValidation::attachmentRules()` (`ppt`, `pptx`, `rtf`, `odt`, `ods`, `odp`, `zip`, dll.) untuk Web & Mobile API serta pastikan `mimeType` lampiran chat tersaji akurat di detail tiket API. | `Api/ChatController.php`, `ChatController.php`, `UploadValidation.php` |
 | 2026-12-15 | `Security` | Pratinjau dan unduhan lampiran chat hanya melalui rute yang memeriksa akses percakapan. | `ChatController`, `ChatWindow.tsx` |

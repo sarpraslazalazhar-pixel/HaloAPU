@@ -149,6 +149,20 @@ export interface ChatEvents {
   '.UserTypingStatus': UserTypingStatusPayload;
 }
 
+/** Payload of a ticket list refresh broadcast (no sensitive ticket payload). */
+export interface TicketListUpdatedPayload {
+  reason?: string;
+}
+
+/** Events published on `admin.tickets` and per-user channels for ticket lists. */
+export interface TicketListEvents {
+  '.TicketListUpdated': TicketListUpdatedPayload;
+  '.ActiveAssignedTicketChanged': Record<string, never>;
+  '.Illuminate\\Notifications\\Events\\BroadcastNotificationCreated': BroadcastNotification;
+  '.pusher:subscription_succeeded': void;
+  '.pusher:subscription_error': unknown;
+}
+
 /** Laravel's broadcast notification event. */
 export interface NotificationEvents {
   '.Illuminate\\Notifications\\Events\\BroadcastNotificationCreated': BroadcastNotification;

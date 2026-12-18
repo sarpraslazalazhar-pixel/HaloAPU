@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOD-04`  
 > **Cakupan Peran:** Admin, Super Admin (Konfigurasi & Eksekusi Manual); Sistem (Cron/Scheduler & Notifikasi Otomatis)  
-> **Terakhir Diperbarui:** 2026-12-16  
+> **Terakhir Diperbarui:** 2026-12-18  
 > **Status:** Aktif
 
 ---
@@ -75,7 +75,7 @@ Modul ini memastikan kedisiplinan waktu layanan melalui perhitungan tenggat *Ser
   - `sla:repair-legacy-priority {--dry-run} {--ticket=*}` (`RepairLegacySlaCommand`): menormalisasi prioritas legacy/non-kanonik (`normal`, `low`, `medium`, `high`, `urgent`, variasi kapitalisasi) ke `Rendah`/`Sedang`/`Tinggi`/`Urgen` dan menghitung ulang deadline serta mengevaluasi ulang flag breach/half-warning SLA secara idempoten (mencakup tiket aktif maupun yang sudah berstatus selesai `solve`/`selesai`; hanya memperpanjang deadline yang sempat lebih pendek sehingga tidak pernah memangkas tenggat existing atau menimbulkan breach respon retroaktif saat ambang `respon` < `60` menit; opsi `--ticket=*` memaksa hitung ulang ID tiket tertentu meski prioritasnya sudah diubah menjadi kanonik).
   - `simulate:sla-and-reminders` (`SimulateSlaAndRemindersCommand`): menjalankan simulasi end-to-end SLA 50%, SLA breach, booking, pending, open, dan CSAT di dalam transaksi DB yang otomatis di-rollback.
 - **Panel Eksekusi Manual (`SchedulerController`)**:
-  - Endpoint POST di bawah `/admin/scheduler/*` (`sla-check`, `booking-reminder`, `pending-reminder`, `csat-reminder`, `ai-briefing`, dan `run-all`) tersedia bagi admin berizin `akses-konfigurasi`.
+  - Endpoint POST di bawah `/admin/scheduler/*` (`sla-check`, `booking-reminder`, `pending-reminder`, `csat-reminder`, `ai-briefing`, dan `run-all`) tersedia bagi admin berizin `akses-konfigurasi` (tab UI `Scheduler` pada `/admin/konfigurasi` telah digantikan oleh tab **Update Web** sejak 2026-12-18; seluruh cron di `routes/console.php` dan endpoint backend `SchedulerController` tetap aktif).
 
 ---
 
@@ -132,6 +132,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-18 | `Refactor` | Melepas tab UI `Scheduler` dari halaman `/admin/konfigurasi` (digantikan oleh fitur Pemberitahuan Update Web pada `MOD-10`) sambil mempertahankan seluruh cron job di `routes/console.php` dan endpoint `SchedulerController`. | `resources/js/Pages/Admin/Konfigurasi/Index.tsx` |
 | 2026-12-16 | `Feat` | Tambah command idempoten `sla:repair-legacy-priority` (`RepairLegacySlaCommand` + `SlaCalculator::previewLegacyPriorityRepair()` / `repairLegacyPriorityTracking()`) beserta opsi `--dry-run` dan `--ticket=*` untuk menormalisasi prioritas legacy serta memperpanjang deadline yang sempat terpotong dan mengevaluasi ulang flag breach/half-warning SLA pada tiket historis (termasuk yang sudah selesai `solve`/`selesai`) tanpa memangkas tenggat existing atau menambah breach respon retroaktif saat threshold `respon` < `60` menit. | `RepairLegacySlaCommand.php`, `SlaCalculator.php`, `RepairLegacySlaCommandTest.php` |
 | 2026-12-16 | `Fix` | Perbaiki bug SLA penyelesaian 60 menit (terutama pada tiket Mobile API berprioritas `'normal'` di layanan tanpa window jadwal seperti unit IT): normalisasi alias prioritas di `SlaConfig::getThreshold()`, ganti fallback akhir menjadi `SlaConfig::DEFAULT_THRESHOLDS` per jenis (`480` mnt untuk penyelesaian `Sedang`), bersihkan static `$thresholdCache` saat `saved`/`deleted`, serta normalkan tampilan prioritas di `SlaBadge`, `Detail.tsx`, `EditTicketFormDialog.tsx`, dan `Admin/Laporan/Tiket.tsx`. | `SlaConfig.php`, `Api/TicketController.php`, `MobileSlaPriorityTest.php` |
 | 2026-12-13 | `Docs` | Dokumentasi awal modul SLA, Pengingat & Otomatisasi Scheduler berdasarkan codebase aktual. | `docs/modules/04-sla-dan-otomatisasi-scheduler.md` |

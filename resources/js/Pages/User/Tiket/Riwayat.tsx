@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Head, Link, router } from '@inertiajs/react';
+import React, { useMemo, useState } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import UserLayout from '@/Layouts/UserLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Badge } from '@/Components/ui/badge';
@@ -12,6 +12,7 @@ import { StatusBadge } from '@/Components/StatusBadge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import { ReportReturnEquipmentModal, type EquipmentLoanModalTarget } from '@/Components/EquipmentLoanModals';
 import { Search, X, ExternalLink, Layers, PackageCheck, Building2, Car, CheckCircle2, ListFilter } from 'lucide-react';
+import { useTicketListRealtime } from '@/hooks/useTicketListRealtime';
 import { formatDateId, formatTicketId } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import Swal from 'sweetalert2';
@@ -47,6 +48,7 @@ interface RiwayatProps {
     semua?: number;
     peminjaman_fasilitas?: number;
   };
+  pollSignature?: string;
 }
 
 const FACILITY_TYPES = [
@@ -60,34 +62,6 @@ const FACILITY_STAGES = [
   { key: 'riwayat', label: 'Riwayat Selesai' },
   { key: 'semua', label: 'Semua' },
 ] as const;
-
-const defaultColumns = [
-  { key: 'id', header: 'No. Tiket', render: (t: RiwayatTicket) => `#TKT-${formatTicketId(t.id)}` },
-  { key: 'unit', header: 'Unit', render: (t: RiwayatTicket) => t.unit?.nama_unit || '-' },
-  {
-    key: 'sub_unit',
-    header: 'Layanan',
-    render: (t: RiwayatTicket) => (
-      <div className="space-y-0.5">
-        <span>{t.sub_unit?.nama_layanan || '-'}</span>
-        {t.assignment_queued_at && (
-          <span className="block text-[11px] font-medium text-amber-700">Menunggu giliran petugas</span>
-        )}
-      </div>
-    ),
-  },
-  { key: 'status', header: 'Status', render: (t: RiwayatTicket) => <StatusBadge status={t.status} /> },
-  { key: 'created_at', header: 'Tanggal', render: (t: RiwayatTicket) => new Date(t.created_at).toLocaleDateString('id-ID') },
-  {
-    key: 'aksi',
-    header: 'Aksi',
-    render: (t: RiwayatTicket) => (
-      <Link href={route('tiket.show', t.id)} className="text-blue-600 hover:underline inline-flex items-center gap-1 text-sm font-medium">
-        Lihat Detail <ExternalLink className="w-3.5 h-3.5" />
-      </Link>
-    ),
-  },
-];
 
 function resolveBookingBadgeStyle(statusLabel?: string): string {
   switch (statusLabel) {
@@ -130,7 +104,11 @@ export default function Riwayat({
   facilityType = 'semua',
   facilityStage = 'aktif',
   tabCounts,
+  pollSignature,
 }: RiwayatProps) {
+  const { auth } = usePage<{ auth?: { user?: { id?: number } } }>().props;
+  const currentUserId = auth?.user?.id ?? null;
+
   const [showFilter, setShowFilter] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string[]>(filters?.status || []);
   const [dateFrom, setDateFrom] = useState(filters?.date_from || '');
@@ -142,6 +120,74 @@ export default function Riwayat({
   const [finishingBooking, setFinishingBooking] = useState(false);
 
   const isFacilityTab = currentTab === 'peminjaman_fasilitas';
+  const currentPage = Number(tickets?.current_page ?? 1);
+
+  const currentTicketIds = useMemo(() => {
+    const list = Array.isArray(tickets?.data) ? tickets.data : [];
+
+    return list.map((item: RiwayatTicket) => item.id);
+  }, [tickets?.data]);
+
+  const currentTabKey = useMemo(
+    () => `${currentTab}|${facilityType}|${facilityStage}|${currentPage}|${JSON.stringify(filters ?? {})}`,
+    [currentTab, facilityType, facilityStage, currentPage, filters]
+  );
+
+  const {
+    newlyArrivedIds,
+    hasNewerOnFirstPage,
+    clearNewerBanner,
+  } = useTicketListRealtime({
+    pollUrl: route('tiket.riwayat.poll'),
+    pollSignature,
+    onlyProps: ['tickets', 'tabCounts', 'pollSignature'],
+    currentPage,
+    currentTicketIds,
+    currentTabKey,
+    userId: currentUserId,
+    paused: Boolean(reportModalTicket || finishTargetTicket),
+  });
+
+  const defaultColumns = [
+    {
+      key: 'id',
+      header: 'No. Tiket',
+      render: (t: RiwayatTicket) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span>{`#TKT-${formatTicketId(t.id)}`}</span>
+          {newlyArrivedIds.includes(t.id) && (
+            <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+              Baru masuk
+            </span>
+          )}
+        </div>
+      ),
+    },
+    { key: 'unit', header: 'Unit', render: (t: RiwayatTicket) => t.unit?.nama_unit || '-' },
+    {
+      key: 'sub_unit',
+      header: 'Layanan',
+      render: (t: RiwayatTicket) => (
+        <div className="space-y-0.5">
+          <span>{t.sub_unit?.nama_layanan || '-'}</span>
+          {t.assignment_queued_at && (
+            <span className="block text-[11px] font-medium text-amber-700">Menunggu giliran petugas</span>
+          )}
+        </div>
+      ),
+    },
+    { key: 'status', header: 'Status', render: (t: RiwayatTicket) => <StatusBadge status={t.status} /> },
+    { key: 'created_at', header: 'Tanggal', render: (t: RiwayatTicket) => new Date(t.created_at).toLocaleDateString('id-ID') },
+    {
+      key: 'aksi',
+      header: 'Aksi',
+      render: (t: RiwayatTicket) => (
+        <Link href={route('tiket.show', t.id)} className="text-blue-600 hover:underline inline-flex items-center gap-1 text-sm font-medium">
+          Lihat Detail <ExternalLink className="w-3.5 h-3.5" />
+        </Link>
+      ),
+    },
+  ];
 
   const visitWithParams = (overrides: Record<string, any> = {}) => {
     const nextTab = overrides.tab ?? currentTab;
@@ -275,7 +321,14 @@ export default function Riwayat({
 
         return (
           <div className="space-y-1.5">
-            <div className="font-mono text-xs font-semibold text-slate-800">#TKT-{formatTicketId(t.id)}</div>
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs font-semibold text-slate-800">
+              <span>#TKT-{formatTicketId(t.id)}</span>
+              {newlyArrivedIds.includes(t.id) && (
+                <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 font-sans text-[10px] font-semibold text-emerald-800">
+                  Baru masuk
+                </span>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-1">
               <StatusBadge status={t.status} />
               {t.is_equipment_loan && (
@@ -614,10 +667,32 @@ export default function Riwayat({
             </CardTitle>
           </CardHeader>
           <CardContent>
+            {hasNewerOnFirstPage && currentPage > 1 && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-900">
+                <span>Ada tiket baru atau pembaruan di halaman 1.</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100"
+                  onClick={() => {
+                    clearNewerBanner();
+                    visitWithParams();
+                  }}
+                >
+                  Lihat halaman 1
+                </Button>
+              </div>
+            )}
             <DataTable
               columns={isFacilityTab ? facilityColumns : defaultColumns}
               data={tickets.data || []}
               keyExtractor={(t: RiwayatTicket) => t.id}
+              rowClassName={(t: RiwayatTicket) =>
+                newlyArrivedIds.includes(t.id)
+                  ? 'bg-emerald-50/90 hover:bg-emerald-100/70 [&_td:first-child]:shadow-[inset_3px_0_0_0_#10b981] transition-colors'
+                  : undefined
+              }
               emptyMessage={
                 isFacilityTab
                   ? 'Belum ada peminjaman alat, ruangan, atau kendaraan pada filter ini.'

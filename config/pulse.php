@@ -168,6 +168,7 @@ return [
         ],
 
         Recorders\Servers::class => [
+            'enabled' => env('PULSE_SERVERS_ENABLED', function_exists('shell_exec')),
             'server_name' => env('PULSE_SERVER_NAME', gethostname()),
             'directories' => explode(':', env('PULSE_SERVER_DIRECTORIES', '/')),
         ],

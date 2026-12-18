@@ -82,7 +82,7 @@ Kalau memilih opsi B (seluruh aplikasi di docroot), path-nya
 Ganti `/usr/local/bin/php` dengan path PHP CLI hosting Anda (cek **Select PHP
 Version → PHP CLI**; sering `/opt/cpanel/ea-php83/root/usr/bin/php`).
 
-Satu baris itu menjalankan semua jadwal di `routes/console.php`:
+Satu baris itu menjalankan semua jadwal di `routes/console.php` secara *in-process* lewat `Artisan::call` (tidak membutuhkan fungsi PHP `proc_open` sehingga aman di shared hosting cPanel; `Recorders\Servers` Laravel Pulse juga otomatis nonaktif bila `shell_exec` diblokir kecuali `PULSE_SERVERS_ENABLED=true`):
 
 | Perintah | Frekuensi | Guna |
 |---|---|---|

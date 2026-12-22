@@ -32,6 +32,7 @@ Selamat datang di pusat dokumentasi **HaloAPU** (Al Azhar Peduli Unified Service
 | `MOD-08` | HaloAPU AI Workspace & Briefing Operasional Otomatis | Chat analitik admin berbasis Gemini REST API + 10 tool read-only ter-scope `AiAccessScope`, fallback lokal deterministik, ekspor PDF, daily/weekly briefing | [08-haloapu-ai.md](modules/08-haloapu-ai.md) |
 | `MOD-09` | Dasbor Operasional, TV Dashboard, FAQ & Fitur Ibadah | Dasbor User/Admin/Mobile API, halaman FAQ, TV Dashboard ber-token publik, Jadwal Shalat (`myquran.com`), Dzikir, dan Al-Qur'an Digital (`equran.id`) | [09-ibadah-dan-dasbor-publik.md](modules/09-ibadah-dan-dasbor-publik.md) |
 | `MOD-10` | Konfigurasi Sistem, Rilis Aplikasi Mobile, Integrasi SPARC & Pemeliharaan Hosting | Pengaturan global & branding, In-App Update & audience track, API/webhook HMAC SPARC v3 Humas, Laravel Pulse, fallback `/storage` & `/build`, `public/run.php` | [10-konfigurasi-sistem-rilis-dan-integrasi.md](modules/10-konfigurasi-sistem-rilis-dan-integrasi.md) |
+| `MOD-11` | Jadwal & Monitoring Kebersihan OB | Master area hierarkis & cetak stiker QR UUID, master tugas & jadwal fleksibel, API `/api/admin/cleaning/*`, foto WebP/AVIF privat, monitoring web/mobile & export Excel, cron `cleaning:mark-missed` & `cleaning:prune-photos` | [11-jadwal-dan-monitoring-kebersihan-ob.md](modules/11-jadwal-dan-monitoring-kebersihan-ob.md) |
 
 ---
 

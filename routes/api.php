@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\ExternalPublicationApiController;
 use App\Http\Controllers\Api\AppVersionController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChatController;
+use App\Http\Controllers\Api\CleaningController;
 use App\Http\Controllers\Api\CsatApiController;
 use App\Http\Controllers\Api\DashboardApiController;
 use App\Http\Controllers\Api\MonitorApiController;
@@ -116,6 +117,19 @@ Route::middleware(['auth:sanctum', EnsureUserAccountActive::class.':api'])->grou
         Route::delete('/aliases/{alias}', [ExternalPublicationApiController::class, 'destroyAlias']);
     });
 });
+
+// =====================================================================
+// Jadwal & Monitoring Kebersihan OB (khusus akun Admin; guest/User => 403)
+// =====================================================================
+Route::prefix('admin/cleaning')
+    ->middleware(['cleaning.admin', EnsureUserAccountActive::class.':api'])
+    ->group(function () {
+        Route::post('/scan', [CleaningController::class, 'scan'])->middleware('throttle:60,1');
+        Route::post('/submit', [CleaningController::class, 'submit'])->middleware('throttle:30,1');
+        Route::get('/my-today', [CleaningController::class, 'myToday']);
+        Route::get('/monitor', [CleaningController::class, 'monitor']);
+        Route::get('/attachments/{id}', [CleaningController::class, 'streamAttachment'])->whereNumber('id');
+    });
 
 // =====================================================================
 // SPARC v3 Server-to-Server Integration API

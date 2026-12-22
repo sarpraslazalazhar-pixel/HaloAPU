@@ -20,6 +20,7 @@ class PermissionSeeder extends Seeder
             'akses-laporan',
             'akses-manajemen-akun',
             'akses-assign-operator',
+            'akses-kelola-kebersihan',
         ];
 
         foreach ($permissions as $permission) {
@@ -31,8 +32,12 @@ class PermissionSeeder extends Seeder
         $operator = Role::firstOrCreate(['name' => 'Operator', 'guard_name' => 'admin']);
         $koordinator = Role::firstOrCreate(['name' => 'Koordinator', 'guard_name' => 'admin']);
 
-        // Admin gets all permissions by default (or Super Admin via Gate::before if we set it up)
-        $admin->syncPermissions($permissions);
+        $ob = Role::firstOrCreate(['name' => 'ob', 'guard_name' => 'admin']);
+        $obReport = Role::firstOrCreate(['name' => 'ob_report', 'guard_name' => 'admin']);
+
+        // Admin gets the helpdesk permissions by default; kebersihan OB hanya untuk ob_report (& superadmin via Gate::before).
+        $admin->syncPermissions(array_values(array_diff($permissions, ['akses-kelola-kebersihan'])));
+        $obReport->givePermissionTo('akses-kelola-kebersihan');
         $koordinator->givePermissionTo('akses-assign-operator');
     }
 }

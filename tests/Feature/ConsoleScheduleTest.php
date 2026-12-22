@@ -28,6 +28,8 @@ class ConsoleScheduleTest extends TestCase
             'ai:briefing --period=daily',
             'ai:briefing --period=weekly',
             'publications:sync-external',
+            'cleaning:mark-missed',
+            'cleaning:prune-photos --days=90',
         ];
 
         $this->assertCount(count($expectedNames), $events);

@@ -433,6 +433,12 @@ class AuthController extends Controller
             'role' => $roleName,
             'isSuperAdmin' => (bool) $isSuperAdmin,
             'canAssignOperator' => (bool) $canAssignOperator,
+            'roles' => $admin->getRoleNames()->values()->all(),
+            'permissions' => $isSuperAdmin
+                ? \Spatie\Permission\Models\Permission::where('guard_name', 'admin')->pluck('name')->values()->all()
+                : $admin->getAllPermissions()->pluck('name')->values()->all(),
+            'isOb' => $admin->hasRole('ob'),
+            'isObReport' => $isSuperAdmin || $admin->hasRole('ob_report'),
             'avatarUrl' => $avatarUrl ?? '',
             'avatar_url' => $avatarUrl ?? '',
             'avatar' => $avatarUrl ?? '',

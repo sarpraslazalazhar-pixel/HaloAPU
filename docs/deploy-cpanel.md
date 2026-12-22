@@ -97,6 +97,8 @@ Satu baris itu menjalankan semua jadwal di `routes/console.php` secara *in-proce
 | `reminder:csat` | harian `09:00` | mengirim pengingat pengisian survei kepuasan (CSAT) |
 | `tickets:auto-solve` | tiap jam | menutup otomatis tiket menunggu persetujuan melewati batas jam |
 | `publications:sync-external` | tiap jam (`withoutOverlapping(15)`) | sinkronisasi publikasi eksternal & pencocokan alias penulis |
+| `cleaning:mark-missed` | tiap 15 menit (`withoutOverlapping(10)`) | menandai jadwal kebersihan OB yang melewati `deadline_time` sebagai `missed` |
+| `cleaning:prune-photos --days=90` | harian `02:30` (`withoutOverlapping(15)`) | menghapus foto bukti kebersihan lama di `storage/app/private/cleaning/` (log teks tetap utuh) |
 
 Verifikasi setelah menambah cron:
 

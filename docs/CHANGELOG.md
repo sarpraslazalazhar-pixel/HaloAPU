@@ -13,6 +13,9 @@ Untuk rilis fitur besar atau perubahan lintas modul:
 
 ---
 
+## [2026-12-22] Modul Jadwal & Monitoring Kebersihan OB (`MOD-11`, `MOD-01`)
+- [Kebersihan OB (`MOD-11`)](modules/11-jadwal-dan-monitoring-kebersihan-ob.md) dan [Autentikasi & Peran (`MOD-01`)](modules/01-autentikasi-dan-akun.md): menambahkan migrasi 7 tabel kebersihan serta role idempoten `ob` / `ob_report` dan permission `akses-kelola-kebersihan`, REST API `/api/admin/cleaning/*` (guest/`User` wajib `403`, foto privat WebP/AVIF opsional fallback WebP), halaman Web Inertia (Master Area & cetak stiker QR `qrcode.react`, Master Tugas & Jadwal fleksibel, Monitoring harian + `ZoomableImageViewer` + Export Excel `LaporanKebersihanObExport`), penjadwalan in-process `cleaning:mark-missed` & `cleaning:prune-photos`, serta metadata `roles`/`permissions`/`isOb`/`isObReport` pada API login dan shared Inertia props.
+
 ## [2026-12-18] Pemberitahuan Update Web HaloAPU & Tombol Penjelasan Fitur Navbar
 - [Konfigurasi Sistem & Update Web (`MOD-10`)](modules/10-konfigurasi-sistem-rilis-dan-integrasi.md) dan [Scheduler (`MOD-04`)](modules/04-sla-dan-otomatisasi-scheduler.md): mengganti tab UI `Scheduler` di `/admin/konfigurasi` menjadi tab **Update Web** (`WebUpdateTab.tsx`) sambil mempertahankan cron dan `SchedulerController` di backend, menyediakan pengelolaan pengumuman update khusus portal web dengan target audiens terisolasi (`all`, `admins`, `users`), item fitur berkategori (`new`, `improved`, `fixed`), unggahan ilustrasi, pop-up otomatis 1x per akun (`web_update_reads`), serta tombol **Info Update & Fitur** (`WebUpdateButton.tsx`) di navbar tepat di sebelah tombol **HaloAPU AI** (Admin) dan **FAQ** (User).
 

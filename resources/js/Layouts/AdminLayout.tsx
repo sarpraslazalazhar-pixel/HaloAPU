@@ -28,6 +28,9 @@ import {
   Activity,
   PlusCircle,
   BookOpen,
+  ClipboardCheck,
+  QrCode,
+  CalendarClock,
 } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
 import { Sheet, SheetContent } from '@/Components/ui/sheet';
@@ -115,6 +118,19 @@ const adminNavItems: NavItem[] = [
       { label: 'Jadwal Shalat', icon: Clock, route: '/admin/ibadah/shalat' },
       { label: 'Dzikir Pagi & Petang', icon: Sparkles, route: '/admin/ibadah/dzikir' },
       { label: "Al-Qur'an", icon: BookOpen, route: '/admin/ibadah/quran' },
+    ]
+  },
+
+  { type: 'header', label: 'KEBERSIHAN OB', permissionGroup: 'akses-kelola-kebersihan' },
+  {
+    type: 'dropdown',
+    label: 'Kebersihan OB',
+    icon: ClipboardCheck,
+    permissionGroup: 'akses-kelola-kebersihan',
+    children: [
+      { label: 'Master Area & QR', icon: QrCode, route: '/admin/cleaning/areas', permissionGroup: 'akses-kelola-kebersihan' },
+      { label: 'Tugas & Jadwal', icon: CalendarClock, route: '/admin/cleaning/schedules', permissionGroup: 'akses-kelola-kebersihan' },
+      { label: 'Monitoring OB', icon: ClipboardCheck, route: '/admin/cleaning/monitor', permissionGroup: 'akses-kelola-kebersihan' },
     ]
   },
 

@@ -48,6 +48,7 @@ Seluruh dokumentasi aktif tersimpan di folder `docs/`:
 | `MOD-08` | HaloAPU AI Workspace & Briefing Operasional Otomatis | [`docs/modules/08-haloapu-ai.md`](docs/modules/08-haloapu-ai.md) |
 | `MOD-09` | Dasbor Operasional, TV Dashboard, FAQ & Fitur Ibadah | [`docs/modules/09-ibadah-dan-dasbor-publik.md`](docs/modules/09-ibadah-dan-dasbor-publik.md) |
 | `MOD-10` | Konfigurasi Sistem, Rilis Aplikasi Mobile, Integrasi SPARC & Pemeliharaan Hosting | [`docs/modules/10-konfigurasi-sistem-rilis-dan-integrasi.md`](docs/modules/10-konfigurasi-sistem-rilis-dan-integrasi.md) |
+| `MOD-11` | Jadwal & Monitoring Kebersihan OB | [`docs/modules/11-jadwal-dan-monitoring-kebersihan-ob.md`](docs/modules/11-jadwal-dan-monitoring-kebersihan-ob.md) |
 
 ---
 

@@ -163,6 +163,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-22 | `Feat` | Tambah role `ob`, `ob_report`, dan permission `akses-kelola-kebersihan` via migrasi idempoten & `PermissionSeeder`, serta field `roles`/`permissions`/`isOb`/`isObReport` pada `Api\AuthController::formatAdminProfile` dan shared prop `auth.roles` di `HandleInertiaRequests`. | `2026_12_22_000002_*`, `AuthController.php`, `HandleInertiaRequests.php` |
 | 2026-12-15 | `Security` | Ganti/reset sandi mencabut sesi lama; token mobile kedaluwarsa dan terkait perangkat bila Lock Device aktif; pemulihan dan izin admin dipisahkan. | `AccountPasswordService`, `Api/AuthController` |
 | 2026-12-13 | `Docs` | Dokumentasi awal modul Autentikasi, Profil, Peran & Manajemen Akun berdasarkan codebase aktual. | `docs/modules/01-autentikasi-dan-akun.md` |
 | 2026-11-30 | `Feat` | Tambah pagination 15 item/halaman beserta preservasi query search & role pada Manajemen Operator. | `02c00e1` / `AdminManagementController.php` |

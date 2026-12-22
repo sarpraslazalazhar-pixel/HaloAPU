@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureAdminCleaningAccess;
 use App\Http\Middleware\EnsureUserAccountActive;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SecurityHeaders;
@@ -53,6 +54,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
             'sparc.token' => VerifySparcIntegrationToken::class,
+            'cleaning.admin' => EnsureAdminCleaningAccess::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

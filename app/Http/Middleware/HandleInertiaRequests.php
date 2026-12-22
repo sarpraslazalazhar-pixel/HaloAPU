@@ -60,6 +60,7 @@ class HandleInertiaRequests extends Middleware
                     'admin' => $adminUser !== null && (($request->hasSession() && (bool) $request->session()->get('auth.remember.admin', false)) || Auth::guard('admin')->viaRemember()),
                 ],
                 'is_super_admin' => fn () => $adminUser ? $adminUser->hasRole(['superadmin', 'Super Admin']) : false,
+                'roles' => fn () => $adminUser ? $adminUser->getRoleNames()->values()->all() : [],
                 'can_assess_ticket_workload' => fn () => $adminUser ? $adminUser->can('assess-ticket-workload') : false,
                 'permissions' => fn () => $adminUser
                     ? Cache::remember(

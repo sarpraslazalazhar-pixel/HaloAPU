@@ -37,3 +37,9 @@ $scheduleInProcess('ai:briefing --period=weekly', 'ai:briefing', ['--period' => 
 $scheduleInProcess('publications:sync-external', 'publications:sync-external')
     ->hourly()
     ->withoutOverlapping(15);
+$scheduleInProcess('cleaning:mark-missed', 'cleaning:mark-missed')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(10);
+$scheduleInProcess('cleaning:prune-photos --days=90', 'cleaning:prune-photos', ['--days' => 90])
+    ->dailyAt('02:30')
+    ->withoutOverlapping(15);

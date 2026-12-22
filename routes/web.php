@@ -5,6 +5,9 @@ use App\Http\Controllers\Admin\AiBotController;
 use App\Http\Controllers\Admin\AiBriefingController;
 use App\Http\Controllers\Admin\AppReleaseController;
 use App\Http\Controllers\Admin\BulkTicketController;
+use App\Http\Controllers\Admin\CleaningAreaController;
+use App\Http\Controllers\Admin\CleaningMonitorController;
+use App\Http\Controllers\Admin\CleaningScheduleController;
 use App\Http\Controllers\Admin\CsatController as AdminCsatController;
 use App\Http\Controllers\Admin\DeviceLockConfigController;
 use App\Http\Controllers\Admin\DivisiController;
@@ -471,6 +474,40 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('/view/{attachment}', [App\Http\Controllers\Admin\ChatController::class, 'viewAttachment'])->name('view');
             Route::get('/attachments/{attachment}/preview', [App\Http\Controllers\Admin\ChatController::class, 'previewAttachment'])->name('preview');
         });
+
+        // Jadwal & Monitoring Kebersihan OB (khusus ob_report & Super Admin)
+        Route::middleware('permission:akses-kelola-kebersihan')
+            ->prefix('cleaning')
+            ->name('cleaning.')
+            ->group(function () {
+                // Master Area & Cetak QR
+                Route::get('/areas', [CleaningAreaController::class, 'index'])->name('areas.index');
+                Route::post('/areas', [CleaningAreaController::class, 'store'])->name('areas.store');
+                Route::get('/areas/print-qr', [CleaningAreaController::class, 'printQr'])->name('areas.print-qr');
+                Route::put('/areas/{area}', [CleaningAreaController::class, 'update'])->name('areas.update');
+                Route::delete('/areas/{area}', [CleaningAreaController::class, 'destroy'])->name('areas.destroy');
+                Route::post('/areas/{area}/regenerate-qr', [CleaningAreaController::class, 'regenerateQr'])->name('areas.regenerate-qr');
+
+                // Master Tugas
+                Route::post('/tasks', [CleaningScheduleController::class, 'storeTask'])->name('tasks.store');
+                Route::post('/tasks/quick', [CleaningScheduleController::class, 'quickStoreTask'])->name('tasks.quick');
+                Route::put('/tasks/{task}', [CleaningScheduleController::class, 'updateTask'])->name('tasks.update');
+                Route::delete('/tasks/{task}', [CleaningScheduleController::class, 'destroyTask'])->name('tasks.destroy');
+
+                // Jadwal Fleksibel
+                Route::get('/schedules', [CleaningScheduleController::class, 'index'])->name('schedules.index');
+                Route::post('/schedules', [CleaningScheduleController::class, 'storeSchedule'])->name('schedules.store');
+                Route::put('/schedules/{schedule}', [CleaningScheduleController::class, 'updateSchedule'])->name('schedules.update');
+                Route::patch('/schedules/{schedule}/toggle', [CleaningScheduleController::class, 'toggleSchedule'])->name('schedules.toggle');
+                Route::delete('/schedules/{schedule}', [CleaningScheduleController::class, 'destroySchedule'])->name('schedules.destroy');
+
+                // Monitoring & Export Excel
+                Route::get('/monitor', [CleaningMonitorController::class, 'index'])->name('monitor.index');
+                Route::get('/monitor/export', [CleaningMonitorController::class, 'export'])->name('monitor.export');
+                Route::get('/attachments/{attachment}', [CleaningMonitorController::class, 'streamAttachment'])
+                    ->whereNumber('attachment')
+                    ->name('attachments.stream');
+            });
 
         // HaloAPU AI (Admin)
         Route::prefix('ai')->name('ai-bot.')->group(function () {

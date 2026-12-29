@@ -504,7 +504,6 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
                                             <TableHead>Nama Tugas</TableHead>
                                             <TableHead>Kategori</TableHead>
                                             <TableHead>Keterangan</TableHead>
-                                            <TableHead className="text-center">Saran Foto</TableHead>
                                             <TableHead className="text-center">Status</TableHead>
                                             <TableHead className="text-right">Aksi</TableHead>
                                         </TableRow>
@@ -512,7 +511,7 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
                                     <TableBody>
                                         {tasks.length === 0 ? (
                                             <TableRow>
-                                                <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">
+                                                <TableCell colSpan={5} className="text-center py-10 text-muted-foreground">
                                                     Belum ada master tugas. Contoh: Menyapu, Mengepel, Buang Sampah, Lap Kaca.
                                                 </TableCell>
                                             </TableRow>
@@ -522,13 +521,6 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
                                                     <TableCell className="font-medium">{t.name}</TableCell>
                                                     <TableCell className="text-sm text-muted-foreground">{t.category || '-'}</TableCell>
                                                     <TableCell className="text-sm text-muted-foreground max-w-md">{t.description || '-'}</TableCell>
-                                                    <TableCell className="text-center">
-                                                        {t.default_photo_required ? (
-                                                            <Badge variant="outline" className="border-amber-300 text-amber-700">Disarankan</Badge>
-                                                        ) : (
-                                                            <span className="text-xs text-muted-foreground">Opsional</span>
-                                                        )}
-                                                    </TableCell>
                                                     <TableCell className="text-center">
                                                         <Badge variant={t.is_active ? 'default' : 'secondary'} className={t.is_active ? 'bg-emerald-600 text-white' : ''}>
                                                             {t.is_active ? 'Aktif' : 'Nonaktif'}
@@ -570,7 +562,7 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
                     <DialogHeader>
                         <DialogTitle>{editingSchedule ? 'Edit Jadwal Kebersihan' : 'Tambah Jadwal Kebersihan'}</DialogTitle>
                         <DialogDescription>
-                            Jumlah maksimal foto bukti OB otomatis sama dengan jumlah tugas pada jadwal ini (0 foto tetap diizinkan).
+                            Atur daftar tugas checklist dan jendela waktu pengerjaan untuk ruangan ini.
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={submitSchedule} className="space-y-4">
@@ -853,17 +845,6 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
                                 rows={2}
                                 value={taskForm.data.description}
                                 onChange={(e) => taskForm.setData('description', e.target.value)}
-                            />
-                        </div>
-                        <div className="flex items-center justify-between rounded-lg border p-3">
-                            <div>
-                                <Label htmlFor="task-photo-hint" className="text-sm font-medium">Saran Foto Bukti</Label>
-                                <p className="text-xs text-muted-foreground">Hanya penanda di UI; OB tetap boleh submit 0 foto.</p>
-                            </div>
-                            <Switch
-                                id="task-photo-hint"
-                                checked={taskForm.data.default_photo_required}
-                                onCheckedChange={(v) => taskForm.setData('default_photo_required', v)}
                             />
                         </div>
                         <div className="flex items-center justify-between rounded-lg border p-3">

@@ -476,7 +476,7 @@ export default function RoomTasksDialog({
                         {selectedTasks.length > 0 && (
                             <div className="space-y-1.5 rounded-lg border bg-slate-50/70 p-2.5">
                                 <p className="text-[11px] font-medium text-slate-600">
-                                    Urutan checklist di HP OB (maks. foto bukti = {selectedTasks.length}, boleh 0 foto):
+                                    Urutan checklist di HP OB:
                                 </p>
                                 {selectedTasks.map((item, idx) => (
                                     <div

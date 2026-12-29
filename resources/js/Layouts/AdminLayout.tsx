@@ -121,16 +121,16 @@ const adminNavItems: NavItem[] = [
     ]
   },
 
-  { type: 'header', label: 'KEBERSIHAN OB', permissionGroup: 'akses-kelola-kebersihan' },
+  { type: 'header', label: 'Cleaning Services', permissionGroup: 'akses-kelola-kebersihan' },
   {
     type: 'dropdown',
-    label: 'Kebersihan OB',
+    label: 'Monitoring',
     icon: ClipboardCheck,
     permissionGroup: 'akses-kelola-kebersihan',
     children: [
-      { label: 'Master Area & QR', icon: QrCode, route: '/admin/cleaning/areas', permissionGroup: 'akses-kelola-kebersihan' },
+      { label: 'Lokasi', icon: QrCode, route: '/admin/cleaning/areas', permissionGroup: 'akses-kelola-kebersihan' },
       { label: 'Tugas & Jadwal', icon: CalendarClock, route: '/admin/cleaning/schedules', permissionGroup: 'akses-kelola-kebersihan' },
-      { label: 'Monitoring OB', icon: ClipboardCheck, route: '/admin/cleaning/monitor', permissionGroup: 'akses-kelola-kebersihan' },
+      { label: 'Laporan', icon: ClipboardCheck, route: '/admin/cleaning/monitor', permissionGroup: 'akses-kelola-kebersihan' },
     ]
   },
 

@@ -210,7 +210,9 @@ export default function CleaningAreasIndex({
     const [editing, setEditing] = useState<AreaItem | null>(null);
     const [parentContextLabel, setParentContextLabel] = useState('');
     const [keepOpenAfterSave, setKeepOpenAfterSave] = useState(false);
+    const [isCustomBuilding, setIsCustomBuilding] = useState(false);
     const nameInputRef = useRef<HTMLInputElement | null>(null);
+    const buildingInputRef = useRef<HTMLInputElement | null>(null);
 
     const [qrPreview, setQrPreview] = useState<AreaItem | null>(null);
 
@@ -296,6 +298,9 @@ export default function CleaningAreasIndex({
         setEditing(null);
         setParentContextLabel('');
         setKeepOpenAfterSave(false);
+        setIsCustomBuilding(
+            floors.length === 0 || (presetBuilding !== '' && !floors.includes(presetBuilding))
+        );
         form.clearErrors();
         form.setData({
             parent_id: '',
@@ -337,6 +342,10 @@ export default function CleaningAreasIndex({
         setEditing(area);
         setParentContextLabel('');
         setKeepOpenAfterSave(false);
+        setIsCustomBuilding(
+            floors.length === 0
+                || Boolean(area.floor_or_building && !floors.includes(area.floor_or_building))
+        );
         form.clearErrors();
         form.setData({
             parent_id: area.parent_id ? String(area.parent_id) : '',
@@ -439,6 +448,79 @@ export default function CleaningAreasIndex({
 
         return route('admin.cleaning.areas.print-qr') + (qs ? `?${qs}` : '');
     }, [selectedIds, selectedBuilding]);
+
+    const NEW_BUILDING_VALUE = '__new_building__';
+
+    const renderBuildingField = (inputId: string, required: boolean) => {
+        const showDropdown = floors.length > 0 && !isCustomBuilding;
+
+        return (
+            <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor={inputId}>
+                        Nama Gedung / Tempat{required ? ' *' : ''}
+                    </Label>
+                    {floors.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const nextCustom = !isCustomBuilding;
+
+                                setIsCustomBuilding(nextCustom);
+
+                                if (nextCustom) {
+                                    form.setData('floor_or_building', '');
+                                    window.setTimeout(() => buildingInputRef.current?.focus(), 40);
+                                } else {
+                                    form.setData('floor_or_building', floors[0] ?? '');
+                                }
+                            }}
+                            className="text-xs font-medium text-sky-700 hover:underline"
+                        >
+                            {showDropdown ? '+ Gedung baru' : 'Pilih dari daftar'}
+                        </button>
+                    )}
+                </div>
+
+                {showDropdown ? (
+                    <select
+                        id={inputId}
+                        value={floors.includes(form.data.floor_or_building) ? form.data.floor_or_building : ''}
+                        onChange={(e) => {
+                            const val = e.target.value;
+
+                            if (val === NEW_BUILDING_VALUE) {
+                                setIsCustomBuilding(true);
+                                form.setData('floor_or_building', '');
+                                window.setTimeout(() => buildingInputRef.current?.focus(), 40);
+
+                                return;
+                            }
+
+                            form.setData('floor_or_building', val);
+                        }}
+                        required={required}
+                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                        <option value="">Pilih gedung / tempat...</option>
+                        {floors.map((b) => (
+                            <option key={b} value={b}>{b}</option>
+                        ))}
+                        <option value={NEW_BUILDING_VALUE}>+ Tambah gedung baru...</option>
+                    </select>
+                ) : (
+                    <Input
+                        ref={buildingInputRef}
+                        id={inputId}
+                        value={form.data.floor_or_building}
+                        onChange={(e) => form.setData('floor_or_building', e.target.value)}
+                        placeholder="Contoh: Gedung Cirendeu"
+                        required={required}
+                    />
+                )}
+            </div>
+        );
+    };
 
     const handleTaskCreated = (created: TaskOption) => {
         setMasterTasks((prev) =>
@@ -620,24 +702,21 @@ export default function CleaningAreasIndex({
 
             <div className="space-y-5 pb-8">
                 {/* Header */}
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0">
                         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
                             Area, Tugas & Cetak QR
                         </h1>
-                        <p className="text-sm text-muted-foreground mt-0.5">
-                            Susun lokasi dari <strong>Gedung → Lantai / Zona → Ruangan</strong>, lalu atur daftar tugas OB dan cetak stiker QR langsung dari tiap ruangan.
-                        </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 lg:flex-nowrap lg:justify-end">
                         <Link href={route('admin.cleaning.schedules.index')}>
-                            <Button variant="outline" size="sm" className="gap-1.5">
+                            <Button variant="outline" size="sm" className="gap-1.5 whitespace-nowrap">
                                 <CalendarClock className="h-4 w-4" />
                                 Semua Jadwal
                             </Button>
                         </Link>
                         <Link href={printHref}>
-                            <Button variant="outline" size="sm" className="gap-1.5">
+                            <Button variant="outline" size="sm" className="gap-1.5 whitespace-nowrap">
                                 <Printer className="h-4 w-4" />
                                 {selectedIds.length > 0 ? `Cetak QR (${selectedIds.length})` : 'Cetak Semua QR'}
                             </Button>
@@ -646,24 +725,24 @@ export default function CleaningAreasIndex({
                             type="button"
                             size="sm"
                             onClick={() => openAddBuildingOrFloor()}
-                            className="gap-1.5 bg-sky-600 hover:bg-sky-700 text-white"
+                            className="gap-1.5 whitespace-nowrap bg-sky-600 hover:bg-sky-700 text-white"
                         >
                             <Plus className="h-4 w-4" />
-                            Tambah Gedung / Lantai
+                            Tambah Lokasi
                         </Button>
                     </div>
                 </div>
 
                 {/* Filter & ringkasan */}
-                <div className="flex flex-col gap-3 rounded-xl border bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 rounded-xl border bg-white p-3 lg:flex-row lg:items-center lg:justify-between">
                     <form
                         onSubmit={(e) => {
                             e.preventDefault();
                             applyFilter();
                         }}
-                        className="flex flex-wrap items-center gap-2 flex-1"
+                        className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-nowrap"
                     >
-                        <div className="relative flex-1 min-w-[200px] max-w-sm">
+                        <div className="relative min-w-[160px] flex-1 max-w-sm">
                             <Search className="h-4 w-4 text-muted-foreground absolute left-2.5 top-2.5" />
                             <Input
                                 value={search}
@@ -679,17 +758,17 @@ export default function CleaningAreasIndex({
                                 applyFilter(search, e.target.value);
                             }}
                             aria-label="Filter gedung"
-                            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                            className="h-9 shrink-0 rounded-md border border-input bg-background px-2.5 text-sm"
                         >
                             <option value="">Semua Gedung</option>
                             {floors.map((f) => (
                                 <option key={f} value={f}>{f}</option>
                             ))}
                         </select>
-                        <Button type="submit" variant="outline" size="sm" className="h-9">Cari</Button>
+                        <Button type="submit" variant="outline" size="sm" className="h-9 shrink-0 whitespace-nowrap">Cari</Button>
                     </form>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 px-1">
+                    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 px-1 whitespace-nowrap">
                         <span className="tabular-nums"><strong>{stats.buildingCount}</strong> gedung</span>
                         <span className="text-slate-300">·</span>
                         <span className="tabular-nums"><strong>{stats.floorCount}</strong> lantai/zona</span>
@@ -918,24 +997,7 @@ export default function CleaningAreasIndex({
                             </div>
                         )}
 
-                        {modalMode === 'building_floor' && (
-                            <div className="space-y-1.5">
-                                <Label htmlFor="area-building">Nama Gedung / Tempat *</Label>
-                                <Input
-                                    id="area-building"
-                                    list="existing-buildings"
-                                    value={form.data.floor_or_building}
-                                    onChange={(e) => form.setData('floor_or_building', e.target.value)}
-                                    placeholder="Contoh: Gedung Cirendeu"
-                                    required
-                                />
-                                <datalist id="existing-buildings">
-                                    {floors.map((b) => (
-                                        <option key={b} value={b} />
-                                    ))}
-                                </datalist>
-                            </div>
-                        )}
+                        {modalMode === 'building_floor' && renderBuildingField('area-building', true)}
 
                         <div className="space-y-1.5">
                             <Label htmlFor="area-name">
@@ -958,21 +1020,7 @@ export default function CleaningAreasIndex({
 
                         {modalMode === 'edit' && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="edit-building">Nama Gedung / Tempat</Label>
-                                    <Input
-                                        id="edit-building"
-                                        list="existing-buildings-edit"
-                                        value={form.data.floor_or_building}
-                                        onChange={(e) => form.setData('floor_or_building', e.target.value)}
-                                        placeholder="Contoh: Gedung Cirendeu"
-                                    />
-                                    <datalist id="existing-buildings-edit">
-                                        {floors.map((b) => (
-                                            <option key={b} value={b} />
-                                        ))}
-                                    </datalist>
-                                </div>
+                                {renderBuildingField('edit-building', false)}
                                 <div className="space-y-1.5">
                                     <Label htmlFor="edit-parent">Induk (Lantai / Area)</Label>
                                     <select

@@ -443,6 +443,47 @@ export default function CleaningMonitorIndex({
         return board.zones.filter((zone) => zone.status === status);
     }, [board.zones, status]);
 
+    const buildingGroups = useMemo(() => {
+        const UNNAMED_KEY = '__unnamed__';
+        const buckets = new Map<string, BoardZoneItem[]>();
+
+        for (const zone of filteredZones) {
+            const raw = zone.area?.floor_or_building?.trim() ?? '';
+            const key = raw === '' ? UNNAMED_KEY : raw;
+            const list = buckets.get(key) ?? [];
+
+            list.push(zone);
+            buckets.set(key, list);
+        }
+
+        return Array.from(buckets.entries())
+            .sort(([keyA], [keyB]) => {
+                if (keyA === UNNAMED_KEY) return 1;
+
+                if (keyB === UNNAMED_KEY) return -1;
+
+                return keyA.localeCompare(keyB, 'id');
+            })
+            .map(([key, zones]) => {
+                const completedCount = zones.filter(
+                    (z) => z.status === 'completed_on_time' || z.status === 'completed_late'
+                ).length;
+
+                const attentionCount = zones.filter(
+                    (z) => z.status === 'in_progress' || z.status === 'completed_late' || z.status === 'missed'
+                ).length;
+
+                return {
+                    key,
+                    label: key === UNNAMED_KEY ? 'Lokasi Belum Dikelompokkan' : key,
+                    zones,
+                    completedCount,
+                    totalCount: zones.length,
+                    attentionCount,
+                };
+            });
+    }, [filteredZones]);
+
     const hasMultipleSchedulesOnSameArea = useMemo(() => {
         const counts = new Map<number, number>();
 
@@ -473,37 +514,37 @@ export default function CleaningMonitorIndex({
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                         <div className="min-w-0">
                             <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
-                                Monitor Harian Admin GA • {boardDateLabel}
+                                Monitor Harian Koordinator GA • {boardDateLabel}
                             </p>
                             <h1 className="mt-0.5 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
                                 {headerTitle}
                             </h1>
                             <p className="mt-1 text-xs text-slate-500 sm:text-sm">
-                                Setiap laporan dari layar Mobile OB diperbarui otomatis di halaman ini. Pembaruan terakhir:{' '}
+                                Pembaruan terakhir:{' '}
                                 <span className="font-mono font-medium text-slate-700">{board.generated_at} WIB</span>.
                             </p>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0 lg:flex-nowrap lg:justify-end">
                             <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
                                 onClick={refreshNow}
                                 disabled={isRefreshing}
-                                className="gap-1.5"
+                                className="gap-1.5 whitespace-nowrap"
                             >
                                 <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
                                 Segarkan
                             </Button>
                             <Link href={route('admin.cleaning.areas.index')}>
-                                <Button type="button" variant="outline" size="sm" className="gap-1.5">
+                                <Button type="button" variant="outline" size="sm" className="gap-1.5 whitespace-nowrap">
                                     <Building2 className="h-3.5 w-3.5" />
                                     Area & QR
                                 </Button>
                             </Link>
                             <a href={exportHref} className="inline-flex">
-                                <Button size="sm" className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white">
+                                <Button size="sm" className="gap-1.5 whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white">
                                     <Download className="h-3.5 w-3.5" />
                                     Export Excel
                                 </Button>
@@ -563,14 +604,14 @@ export default function CleaningMonitorIndex({
                     </div>
                 </div>
 
-                {/* Bar Filter & Switcher Tampilan */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-                    <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-                        <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0 self-start">
+                {/* Bar Filter & Switcher Tampilan (dirancang muat 1 baris pada Windows 150% / 1280px) */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+                    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:gap-2">
+                        <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0 self-start lg:self-auto">
                             <button
                                 type="button"
                                 onClick={() => setViewMode('board')}
-                                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                                     viewMode === 'board'
                                         ? 'bg-white text-slate-900 shadow-sm'
                                         : 'text-slate-600 hover:text-slate-900'
@@ -582,7 +623,7 @@ export default function CleaningMonitorIndex({
                             <button
                                 type="button"
                                 onClick={() => setViewMode('table')}
-                                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                                     viewMode === 'table'
                                         ? 'bg-white text-slate-900 shadow-sm'
                                         : 'text-slate-600 hover:text-slate-900'
@@ -595,7 +636,9 @@ export default function CleaningMonitorIndex({
 
                         <form
                             onSubmit={(e) => applyFilters(e)}
-                            className="flex flex-1 flex-wrap items-center gap-2"
+                            className={`flex min-w-0 flex-1 flex-wrap items-center gap-1.5 ${
+                                viewMode === 'board' ? 'lg:flex-nowrap' : ''
+                            }`}
                         >
                             {viewMode === 'board' ? (
                                 <Input
@@ -608,7 +651,7 @@ export default function CleaningMonitorIndex({
                                         setDateFrom(nextDate);
                                         setDateTo(nextDate);
                                     }}
-                                    className="h-9 w-full sm:w-40"
+                                    className="h-8 w-full px-2 text-xs sm:w-[132px] lg:shrink-0"
                                 />
                             ) : (
                                 <>
@@ -617,23 +660,24 @@ export default function CleaningMonitorIndex({
                                         aria-label="Tanggal mulai"
                                         value={dateFrom}
                                         onChange={(e) => setDateFrom(e.target.value)}
-                                        className="h-9 w-full sm:w-36"
+                                        className="h-8 w-full px-2 text-xs sm:w-[132px]"
                                     />
                                     <Input
                                         type="date"
                                         aria-label="Tanggal akhir"
                                         value={dateTo}
                                         onChange={(e) => setDateTo(e.target.value)}
-                                        className="h-9 w-full sm:w-36"
+                                        className="h-8 w-full px-2 text-xs sm:w-[132px]"
                                     />
                                 </>
                             )}
 
                             <select
                                 aria-label="Filter gedung"
+                                title={floor || 'Semua Gedung'}
                                 value={floor}
                                 onChange={(e) => setFloor(e.target.value)}
-                                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm sm:w-40"
+                                className="h-8 w-full min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs sm:w-auto lg:max-w-[160px]"
                             >
                                 <option value="">Semua Gedung</option>
                                 {floors.map((f) => (
@@ -643,9 +687,10 @@ export default function CleaningMonitorIndex({
 
                             <select
                                 aria-label="Filter ruangan"
+                                title={areas.find((a) => String(a.id) === areaId)?.name || 'Semua Ruangan'}
                                 value={areaId}
                                 onChange={(e) => setAreaId(e.target.value)}
-                                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm sm:w-40"
+                                className="h-8 w-full min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs sm:w-auto lg:max-w-[170px]"
                             >
                                 <option value="">Semua Ruangan</option>
                                 {areas.map((a) => (
@@ -655,9 +700,10 @@ export default function CleaningMonitorIndex({
 
                             <select
                                 aria-label="Filter petugas OB"
+                                title={obAdmins.find((o) => String(o.id) === obId)?.name || 'Semua OB'}
                                 value={obId}
                                 onChange={(e) => setObId(e.target.value)}
-                                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm sm:w-36"
+                                className="h-8 w-full min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs sm:w-auto lg:max-w-[140px]"
                             >
                                 <option value="">Semua OB</option>
                                 {obAdmins.map((o) => (
@@ -670,7 +716,7 @@ export default function CleaningMonitorIndex({
                                     aria-label="Filter status"
                                     value={status}
                                     onChange={(e) => setStatus(e.target.value)}
-                                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm sm:w-36"
+                                    className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs sm:w-32"
                                 >
                                     <option value="">Semua Status</option>
                                     <option value="completed_on_time">Tepat Waktu</option>
@@ -680,22 +726,22 @@ export default function CleaningMonitorIndex({
                                 </select>
                             )}
 
-                            <div className="relative min-w-[160px] flex-1">
-                                <Search className="h-4 w-4 text-muted-foreground absolute left-2.5 top-2.5" />
+                            <div className="relative min-w-[110px] flex-1">
+                                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2 top-2.5" />
                                 <Input
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
                                     placeholder="Cari area / OB..."
-                                    className="h-9 pl-8"
+                                    className="h-8 pl-7 pr-2 text-xs"
                                 />
                             </div>
 
-                            <div className="flex shrink-0 gap-1.5">
-                                <Button type="submit" size="sm" className="h-9 bg-blue-900 hover:bg-blue-800 text-white">
+                            <div className="flex shrink-0 gap-1">
+                                <Button type="submit" size="sm" className="h-8 whitespace-nowrap px-3 text-xs bg-blue-900 hover:bg-blue-800 text-white">
                                     Terapkan
                                 </Button>
                                 {(floor || status || areaId || obId || search) && (
-                                    <Button type="button" variant="ghost" size="sm" className="h-9 px-2.5 text-xs" onClick={resetFilters}>
+                                    <Button type="button" variant="ghost" size="sm" className="h-8 whitespace-nowrap px-2 text-xs" onClick={resetFilters}>
                                         Reset
                                     </Button>
                                 )}
@@ -706,9 +752,9 @@ export default function CleaningMonitorIndex({
 
                 {/* View 1: Peta Status Zona + Tiket Aktif OB */}
                 {viewMode === 'board' ? (
-                    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+                    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-5">
                         {/* Left: Peta Status Zona Gedung */}
-                        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-8">
+                        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:col-span-8">
                             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                 <h2 className="text-base font-bold text-slate-900">
                                     Peta Status Zona Gedung
@@ -737,7 +783,7 @@ export default function CleaningMonitorIndex({
                                 </div>
                             </div>
 
-                            {filteredZones.length === 0 ? (
+                            {buildingGroups.length === 0 ? (
                                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-6 py-12 text-center">
                                     <Building2 className="mx-auto mb-2.5 h-8 w-8 text-slate-300" />
                                     <p className="text-sm font-semibold text-slate-800">
@@ -752,60 +798,98 @@ export default function CleaningMonitorIndex({
                                     </p>
                                 </div>
                             ) : (
-                                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                                    {filteredZones.map((zone) => {
-                                        const meta = ZONE_STATUS_META[zone.status];
-                                        const areaIdVal = zone.area?.id;
-                                        const isMultiShift = areaIdVal ? (hasMultipleSchedulesOnSameArea.get(areaIdVal) ?? 0) > 1 : false;
+                                <div className="space-y-5">
+                                    {buildingGroups.map((group) => {
+                                        const allDone = group.totalCount > 0 && group.completedCount === group.totalCount;
 
                                         return (
-                                            <button
-                                                key={zone.schedule_id}
-                                                type="button"
-                                                onClick={() => openZoneDetail(zone)}
-                                                className={`group flex flex-col justify-between rounded-xl border px-4 py-3.5 text-left transition focus:outline-none focus:ring-2 focus:ring-sky-500 ${meta.cardClass}`}
-                                            >
-                                                <div className="flex items-start justify-between gap-3">
-                                                    <div className="flex min-w-0 items-start gap-2.5">
-                                                        <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${meta.dotClass}`} />
-                                                        <div className="min-w-0">
-                                                            <p className="truncate text-sm font-bold text-slate-900 group-hover:text-blue-900">
-                                                                {zone.area?.name || '-'}
-                                                            </p>
-                                                            <p className="mt-0.5 truncate text-xs text-slate-500">
-                                                                {buildZoneMetaSubtitle(zone)}
-                                                                {isMultiShift ? ` · ${zone.schedule_title}` : ''}
-                                                            </p>
-                                                        </div>
+                                            <div key={group.key} className="space-y-3">
+                                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                                                    <div className="flex min-w-0 items-center gap-2">
+                                                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
+                                                            <Building2 className="h-3.5 w-3.5" />
+                                                        </span>
+                                                        <h3 className="truncate text-sm font-bold text-slate-900">
+                                                            {group.label}
+                                                        </h3>
                                                     </div>
 
-                                                    <span
-                                                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
-                                                    >
-                                                        {meta.label}
-                                                    </span>
-                                                </div>
-
-                                                <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
-                                                    <div className="flex items-center gap-2 text-slate-600 tabular-nums">
-                                                        <span>
-                                                            Progres:{' '}
-                                                            <strong className="font-bold text-slate-900">
-                                                                {zone.checked_items_count}/{zone.total_items_count}
-                                                            </strong>
+                                                    <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold tabular-nums">
+                                                        <span
+                                                            className={`rounded-full border px-2 py-0.5 ${
+                                                                allDone
+                                                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                                    : 'border-slate-200 bg-slate-50 text-slate-600'
+                                                            }`}
+                                                        >
+                                                            {group.completedCount}/{group.totalCount} selesai
                                                         </span>
-                                                        {zone.photos_count > 0 && (
-                                                            <span className="inline-flex items-center gap-0.5 text-slate-500">
-                                                                <Camera className="h-3 w-3" />
-                                                                {zone.photos_count}
+                                                        {group.attentionCount > 0 && (
+                                                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-800">
+                                                                {group.attentionCount} perlu perhatian
                                                             </span>
                                                         )}
                                                     </div>
-                                                    <span className="truncate text-slate-500">
-                                                        {buildZoneFooterNote(zone)}
-                                                    </span>
                                                 </div>
-                                            </button>
+
+                                                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                                                    {group.zones.map((zone) => {
+                                                        const meta = ZONE_STATUS_META[zone.status];
+                                                        const areaIdVal = zone.area?.id;
+                                                        const isMultiShift = areaIdVal ? (hasMultipleSchedulesOnSameArea.get(areaIdVal) ?? 0) > 1 : false;
+
+                                                        return (
+                                                            <button
+                                                                key={zone.schedule_id}
+                                                                type="button"
+                                                                onClick={() => openZoneDetail(zone)}
+                                                                className={`group flex flex-col justify-between rounded-xl border px-4 py-3.5 text-left transition focus:outline-none focus:ring-2 focus:ring-sky-500 ${meta.cardClass}`}
+                                                            >
+                                                                <div className="flex items-start justify-between gap-3">
+                                                                    <div className="flex min-w-0 items-start gap-2.5">
+                                                                        <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${meta.dotClass}`} />
+                                                                        <div className="min-w-0">
+                                                                            <p className="truncate text-sm font-bold text-slate-900 group-hover:text-blue-900">
+                                                                                {zone.area?.name || '-'}
+                                                                            </p>
+                                                                            <p className="mt-0.5 truncate text-xs text-slate-500">
+                                                                                {buildZoneMetaSubtitle(zone)}
+                                                                                {isMultiShift ? ` · ${zone.schedule_title}` : ''}
+                                                                            </p>
+                                                                        </div>
+                                                                    </div>
+
+                                                                    <span
+                                                                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
+                                                                    >
+                                                                        {meta.label}
+                                                                    </span>
+                                                                </div>
+
+                                                                <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
+                                                                    <div className="flex items-center gap-2 text-slate-600 tabular-nums">
+                                                                        <span>
+                                                                            Progres:{' '}
+                                                                            <strong className="font-bold text-slate-900">
+                                                                                {zone.checked_items_count}/{zone.total_items_count}
+                                                                            </strong>
+                                                                        </span>
+                                                                        {zone.photos_count > 0 && (
+                                                                            <span className="inline-flex items-center gap-0.5 text-slate-500">
+                                                                                <Camera className="h-3 w-3" />
+                                                                                {zone.photos_count}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    <span className="truncate text-slate-500">
+                                                                        {buildZoneFooterNote(zone)}
+                                                                    </span>
+                                                                </div>
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
                                         );
                                     })}
                                 </div>
@@ -813,7 +897,7 @@ export default function CleaningMonitorIndex({
                         </section>
 
                         {/* Right: Tiket Aktif OB */}
-                        <aside className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-4">
+                        <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:col-span-4">
                             <div className="mb-4 flex items-center justify-between gap-2">
                                 <h2 className="text-base font-bold text-slate-900">
                                     Tiket Terkait OB
@@ -1125,11 +1209,11 @@ export default function CleaningMonitorIndex({
                                 </div>
                             )}
 
-                            <div>
-                                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                    Foto Bukti ({detailLog.attachments?.length ?? 0})
-                                </h3>
-                                {detailLog.attachments && detailLog.attachments.length > 0 ? (
+                            {detailLog.attachments && detailLog.attachments.length > 0 && (
+                                <div>
+                                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                        Foto Bukti ({detailLog.attachments.length})
+                                    </h3>
                                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                                         {detailLog.attachments.map((att) => (
                                             <button
@@ -1151,10 +1235,8 @@ export default function CleaningMonitorIndex({
                                             </button>
                                         ))}
                                     </div>
-                                ) : (
-                                    <p className="text-xs text-muted-foreground">Tidak ada foto bukti yang diunggah.</p>
-                                )}
-                            </div>
+                                </div>
+                            )}
                         </div>
                     )}
                 </DialogContent>

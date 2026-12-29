@@ -206,4 +206,86 @@ class CleaningApiAccessTest extends TestCase
         $this->as($this->adminWithRole('ob_report'))->get("/api/admin/cleaning/attachments/{$id}")->assertOk();
         $this->as($this->adminWithRole('Operator'))->get("/api/admin/cleaning/attachments/{$id}")->assertForbidden();
     }
+
+    public function test_regular_operator_with_checklist_permission_can_scan_and_submit(): void
+    {
+        $gaAdmin = $this->adminWithRole('operator');
+        $gaAdmin->givePermissionTo('akses-checklist-kebersihan');
+
+        $this->as($gaAdmin)->postJson('/api/admin/cleaning/scan', ['qr_token' => $this->area->qr_token])
+            ->assertOk()
+            ->assertJsonPath('data.mode', 'checklist')
+            ->assertJsonPath('data.can_submit', true);
+
+        $this->as($gaAdmin)->post('/api/admin/cleaning/submit', $this->submitBody(), ['Accept' => 'application/json'])
+            ->assertCreated();
+
+        $this->as($gaAdmin)->getJson('/api/admin/cleaning/my-today')->assertOk();
+        $this->as($gaAdmin)->getJson('/api/admin/cleaning/monitor')->assertForbidden();
+    }
+
+    public function test_superadmin_stays_readonly_unless_granted_checklist_permission(): void
+    {
+        $super = $this->adminWithRole('superadmin');
+        $this->assertFalse($super->canChecklistCleaning());
+
+        $this->as($super)->postJson('/api/admin/cleaning/scan', ['qr_token' => $this->area->qr_token])
+            ->assertOk()
+            ->assertJsonPath('data.mode', 'readonly');
+
+        $this->as($super)->post('/api/admin/cleaning/submit', $this->submitBody(), ['Accept' => 'application/json'])
+            ->assertForbidden();
+    }
+
+    public function test_ga_operator_with_checklist_permission_can_approve_and_process_ga_tickets(): void
+    {
+        $unit = \App\Models\Unit::create(['nama_unit' => 'GA', 'aktif' => true]);
+        $subUnit = \App\Models\SubUnit::create([
+            'unit_id' => $unit->id,
+            'nama_layanan' => 'Perbaikan & Perawatan',
+            'aktif' => true,
+        ]);
+
+        $gaOb = $this->adminWithRole('operator');
+        $gaOb->units()->sync([$unit->id]);
+        $gaOb->subUnits()->sync([$subUnit->id]);
+        $gaOb->givePermissionTo('akses-checklist-kebersihan');
+
+        $requester = User::factory()->create();
+        $ticket = \App\Models\Ticket::create([
+            'user_id' => $requester->id,
+            'unit_id' => $unit->id,
+            'sub_unit_id' => $subUnit->id,
+            'form_data' => [],
+            'status' => 'open',
+            'priority' => 'Sedang',
+            'source' => 'mobile',
+        ]);
+
+        $this->as($gaOb)->getJson('/api/tickets?tab=masuk')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $ticket->formatted_id]);
+
+        $this->as($gaOb)->getJson("/api/tickets/{$ticket->id}")
+            ->assertOk();
+
+        // Setujui / proses tiket (open -> on_proses) dan selesaikan (on_proses -> solve)
+        $this->as($gaOb)->postJson("/api/tickets/{$ticket->id}/status", [
+            'status' => 'on_proses',
+            'catatan' => 'Disetujui dan sedang diproses tim GA.',
+        ])->assertOk();
+        $this->assertSame('on_proses', $ticket->fresh()->status);
+
+        $this->as($gaOb)->postJson("/api/tickets/{$ticket->id}/status", [
+            'status' => 'solve',
+            'catatan' => 'Selesai diperbaiki.',
+        ])->assertOk();
+        $this->assertSame('solve', $ticket->fresh()->status);
+
+        // Tetap bisa scan & submit checklist kebersihan OB
+        $this->as($gaOb)->postJson('/api/admin/cleaning/scan', ['qr_token' => $this->area->qr_token])
+            ->assertOk()
+            ->assertJsonPath('data.mode', 'checklist')
+            ->assertJsonPath('data.can_submit', true);
+    }
 }

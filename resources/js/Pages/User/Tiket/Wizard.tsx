@@ -12,7 +12,12 @@ import { validateDateFieldValue } from '@/lib/dateFieldBounds';
 import axios from 'axios';
 import { FormField as FormFieldType } from '@/types';
 import { FileDropzone } from '@/Components/FileDropzone';
-import { TICKET_ATTACHMENT_ACCEPT, getFirstFieldError } from '@/lib/localAttachment';
+import {
+  TICKET_ATTACHMENT_ACCEPT,
+  TICKET_ATTACHMENT_EXTENSIONS,
+  TICKET_IMAGE_EXTENSIONS,
+  getFirstFieldError,
+} from '@/lib/localAttachment';
 import { Trash2, FileText, CheckCircle2, AlertCircle, Info, Layers } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -48,6 +53,8 @@ export default function Wizard({ unitList }: WizardProps) {
   const [direction, setDirection] = useState(1);
   const [formFields, setFormFields] = useState<FormFieldType[]>([]);
   const [fieldsLoading, setFieldsLoading] = useState(false);
+  const [fieldsError, setFieldsError] = useState(false);
+  const [fieldsReloadKey, setFieldsReloadKey] = useState(0);
   const [canSubmit, setCanSubmit] = useState(false);
 
   const { data, setData, post, transform, processing, errors, setError, clearErrors } = useForm({
@@ -70,6 +77,10 @@ export default function Wizard({ unitList }: WizardProps) {
   }, [data.unit_id]);
 
   useEffect(() => {
+    // Respons layanan sebelumnya yang datang terlambat tidak boleh menimpa form layanan aktif.
+    let isCurrent = true;
+    setFieldsError(false);
+
     if (data.sub_unit_id) {
       setFieldsLoading(true);
       axios.get(route('api.form-fields', { subUnitId: data.sub_unit_id }), {
@@ -77,6 +88,8 @@ export default function Wizard({ unitList }: WizardProps) {
         params: { _t: Date.now() },
       })
         .then(res => {
+          if (!isCurrent) return;
+
           const list: FormFieldType[] = res.data || [];
           const ordered: FormFieldType[] = [];
           const roots = list.filter(f => !f.parent_field_id);
@@ -104,12 +117,24 @@ export default function Wizard({ unitList }: WizardProps) {
           setData('form_data', {});
           setData('attachments', {});
         })
-        .catch(() => setFormFields([]))
-        .finally(() => setFieldsLoading(false));
+        .catch(() => {
+          if (!isCurrent) return;
+
+          setFormFields([]);
+          setFieldsError(true);
+        })
+        .finally(() => {
+          if (isCurrent) setFieldsLoading(false);
+        });
     } else {
       setFormFields([]);
+      setFieldsLoading(false);
     }
-  }, [data.sub_unit_id]);
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [data.sub_unit_id, fieldsReloadKey]);
 
   useEffect(() => {
     if (activeStep === STEPS.length - 1) {
@@ -151,7 +176,25 @@ export default function Wizard({ unitList }: WizardProps) {
         return;
       }
 
+      const isImageField = uploadFields.find(f => f.id === fieldId)?.tipe_field === 'upload_gambar';
+      const allowedExtensions = isImageField ? TICKET_IMAGE_EXTENSIONS : TICKET_ATTACHMENT_EXTENSIONS;
+
       const validFiles = incomingFiles.filter(file => {
+        const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+
+        if (!allowedExtensions.has(extension)) {
+          Swal.fire({
+            icon: 'error',
+            title: 'Format File Tidak Didukung',
+            text: ['heic', 'heif'].includes(extension)
+              ? `${file.name} berformat HEIC (foto iPhone). Ubah dulu ke JPG atau unggah tangkapan layarnya.`
+              : `Format ${file.name} tidak didukung. Gunakan ${isImageField ? 'JPG, PNG, atau WEBP' : 'gambar, PDF, dokumen Office, CSV, atau ZIP'}.`,
+            confirmButtonColor: '#3b82f6'
+          });
+
+          return false;
+        }
+
         if (file.size > 3 * 1024 * 1024) {
           Swal.fire({
             icon: 'error',
@@ -212,7 +255,8 @@ export default function Wizard({ unitList }: WizardProps) {
         }
 
         const val = data.form_data[field.id];
-        const isEmpty = val === undefined || val === null || val === '' || (Array.isArray(val) && val.length === 0);
+        // Angka 0 adalah jawaban sah; array kosong menjadi string kosong.
+        const isEmpty = val === false || String(val ?? '').trim() === '';
 
         if (field.wajib && isEmpty) {
           setError(`form_data.${field.id}`, `${field.label} wajib diisi`);
@@ -249,7 +293,7 @@ export default function Wizard({ unitList }: WizardProps) {
   };
 
   const nextStep = () => {
-    if (fieldsLoading) return;
+    if (fieldsLoading || (activeStep > 0 && fieldsError)) return;
 
     if (validateStep(activeStep)) {
       setDirection(1);
@@ -288,7 +332,32 @@ export default function Wizard({ unitList }: WizardProps) {
       ...data,
       form_data: JSON.stringify(data.form_data),
     }));
-    post(route('tiket.store'));
+    // Koneksi bisa putus setelah server menyimpan tiket, jadi arahkan cek Riwayat dulu agar tidak dobel.
+    post(route('tiket.store'), {
+      onNetworkError: () => {
+        Swal.fire({
+          icon: 'error',
+          title: 'Koneksi Bermasalah',
+          text: 'Server tidak merespons. Periksa internet dan cek Riwayat Tiket di tab baru. Jika tiket belum ada, tekan Kirim Tiket lagi. Bila tetap gagal, pilih ulang lampirannya.',
+          confirmButtonColor: '#3b82f6'
+        });
+
+        return false;
+      },
+      onHttpException: (response) => {
+        // 419 dan 429 sudah ditangani secara global di app.tsx.
+        if (response.status === 419 || response.status === 429) return;
+
+        Swal.fire({
+          icon: 'error',
+          title: 'Tiket Gagal Dikirim',
+          text: `Server mengalami kendala (kode ${response.status}). Cek Riwayat Tiket di tab baru sebelum mengirim ulang. Jika masih gagal, kirim kode ini ke admin.`,
+          confirmButtonColor: '#3b82f6'
+        });
+
+        return false;
+      },
+    });
   };
 
   function ReviewSection({ title, icon, children }: { title: string; icon?: React.ReactNode; children: React.ReactNode }) {
@@ -447,6 +516,13 @@ export default function Wizard({ unitList }: WizardProps) {
                         <p className="text-sm text-slate-500">Memuat form...</p>
                       ) : !data.sub_unit_id ? (
                         <p className="text-sm text-slate-500">Silakan pilih layanan terlebih dahulu.</p>
+                      ) : fieldsError ? (
+                        <div role="alert" className="space-y-3 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+                          <p>Formulir gagal dimuat. Periksa koneksi internet lalu coba lagi.</p>
+                          <Button type="button" variant="outline" size="sm" onClick={() => setFieldsReloadKey(key => key + 1)}>
+                            Coba Lagi
+                          </Button>
+                        </div>
                       ) : nonUploadFields.length === 0 ? (
                         <p className="text-sm text-slate-500">Tidak ada field form untuk layanan ini.</p>
                       ) : (
@@ -571,7 +647,7 @@ export default function Wizard({ unitList }: WizardProps) {
 
                 {activeStep < STEPS.length - 1 ? (
                   <motion.div whileTap={{ scale: 0.95 }}>
-                    <Button type="button" onClick={nextStep} disabled={fieldsLoading}>
+                    <Button type="button" onClick={nextStep} disabled={fieldsLoading || (activeStep > 0 && fieldsError)}>
                       {fieldsLoading ? "Memuat..." : "Lanjut"}
                     </Button>
                   </motion.div>

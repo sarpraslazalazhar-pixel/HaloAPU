@@ -151,7 +151,7 @@ class CleaningAreaController extends Controller
             ])->values()->all();
 
         $obAdmins = Admin::query()
-            ->role('ob', 'admin')
+            ->cleaningWorkers()
             ->orderBy('name')
             ->get(['id', 'name', 'username'])
             ->map(fn (Admin $a) => [

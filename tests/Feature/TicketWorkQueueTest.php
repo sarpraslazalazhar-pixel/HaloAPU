@@ -8,8 +8,10 @@ use App\Models\FormField;
 use App\Models\SlaConfig;
 use App\Models\SubUnit;
 use App\Models\Ticket;
+use App\Models\TicketLog;
 use App\Models\Unit;
 use App\Models\User;
+use App\Notifications\TicketStatusUpdatedNotification;
 use App\Services\TicketWorkQueue;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -769,5 +771,110 @@ class TicketWorkQueueTest extends TestCase
         $this->assertSame('open', $unassignedOutOfHours->status);
         $this->assertNull($unassignedOutOfHours->assignment_resume_status);
         $this->assertNull($unassignedOutOfHours->slaTracking->paused_at);
+    }
+
+    public function test_assign_audit_trail_records_prompt_decision_previous_operator_and_keeps_user_notification_clean(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-07-13 09:00:00'));
+
+        // 1. Popup "Ya" saat operator kosong (dengan catatan admin kustom)
+        $ticketYes = $this->ticket('open');
+        $this->tracking($ticketYes);
+
+        $this->actingAs($this->superAdmin, 'admin')
+            ->patch(route('admin.tiket.assign', $ticketYes), [
+                'assigned_admin_id' => $this->operatorA->id,
+                'auto_process_decision' => 'yes',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $assignLogYes = TicketLog::where('ticket_id', $ticketYes->id)
+            ->where('aksi', 'assign_operator')
+            ->firstOrFail();
+        $this->assertSame($this->superAdmin->id, (int) $assignLogYes->admin_id);
+        $this->assertStringContainsString($this->operatorA->name, (string) $assignLogYes->catatan);
+        $this->assertStringContainsString('Pilihan "Langsung jadi Proses?": Ya', (string) $assignLogYes->catatan);
+
+        $this->actingAs($this->superAdmin, 'admin')
+            ->patch(route('admin.tiket.status', $ticketYes), [
+                'status' => 'on_proses',
+                'catatan' => 'Segera dicek',
+                'from_assign_prompt' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $statusLogYes = TicketLog::where('ticket_id', $ticketYes->id)
+            ->where('aksi', 'on_proses')
+            ->firstOrFail();
+        $this->assertSame($this->superAdmin->id, (int) $statusLogYes->admin_id);
+        $this->assertStringStartsWith('Segera dicek', (string) $statusLogYes->catatan);
+        $this->assertStringContainsString('melalui konfirmasi "Langsung jadi Proses?" saat penugasan operator', (string) $statusLogYes->catatan);
+
+        Notification::assertSentTo($this->user, TicketStatusUpdatedNotification::class, function ($notification) use ($ticketYes) {
+            return (int) $notification->ticket->id === (int) $ticketYes->id
+                && $notification->catatan === 'Segera dicek';
+        });
+
+        // 2. Popup "Ya" saat operator sibuk -> tetap masuk antrean & tercatat di log assign
+        $ticketBusy = $this->ticket('open');
+        $this->tracking($ticketBusy);
+
+        $this->actingAs($this->superAdmin, 'admin')
+            ->patch(route('admin.tiket.assign', $ticketBusy), [
+                'assigned_admin_id' => $this->operatorA->id,
+                'auto_process_decision' => 'yes',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $assignLogBusy = TicketLog::where('ticket_id', $ticketBusy->id)
+            ->where('aksi', 'assign_operator')
+            ->firstOrFail();
+        $this->assertStringContainsString('Ya (masuk antrean karena petugas masih menangani tiket lain)', (string) $assignLogBusy->catatan);
+        $this->assertSame('pending', $ticketBusy->fresh()->status);
+
+        // 3. Popup "Tidak" saat operator kosong -> tetap open & tercatat di log assign
+        $ticketNo = $this->ticket('open');
+        $this->tracking($ticketNo);
+
+        $this->actingAs($this->superAdmin, 'admin')
+            ->patch(route('admin.tiket.assign', $ticketNo), [
+                'assigned_admin_id' => $this->operatorB->id,
+                'auto_process_decision' => 'no',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $assignLogNo = TicketLog::where('ticket_id', $ticketNo->id)
+            ->where('aksi', 'assign_operator')
+            ->firstOrFail();
+        $this->assertStringContainsString('Tidak (status tetap Baru)', (string) $assignLogNo->catatan);
+        $this->assertSame('open', $ticketNo->fresh()->status);
+
+        // 4. Reassign pada tiket non-open: mencatat operator sebelumnya, mengabaikan auto_process_decision
+        $this->actingAs($this->superAdmin, 'admin')
+            ->patch(route('admin.tiket.assign', $ticketYes), [
+                'assigned_admin_id' => $this->operatorB->id,
+                'auto_process_decision' => 'yes',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $reassignLog = TicketLog::where('ticket_id', $ticketYes->id)
+            ->where('aksi', 'assign_operator')
+            ->latest('id')
+            ->firstOrFail();
+        $this->assertStringContainsString("(sebelumnya: {$this->operatorA->name})", (string) $reassignLog->catatan);
+        $this->assertStringNotContainsString('Langsung jadi Proses?', (string) $reassignLog->catatan);
+
+        // 5. Nilai auto_process_decision tidak valid ditolak validasi
+        $this->actingAs($this->superAdmin, 'admin')
+            ->patch(route('admin.tiket.assign', $ticketNo), [
+                'assigned_admin_id' => $this->operatorA->id,
+                'auto_process_decision' => 'invalid',
+            ])
+            ->assertSessionHasErrors(['auto_process_decision']);
     }
 }

@@ -308,7 +308,19 @@ export function TicketChatBox({
 
     if (act === 'dibatalkan') return `Tiket dibatalkan`;
 
-    if (act === 'assign_operator') return `Penugasan operator oleh ${adminName}`;
+    if (act === 'assign_operator') {
+      const note = log.catatan || '';
+
+      if (note.includes('Pilihan "Langsung jadi Proses?": Ya')) {
+        return `Penugasan operator oleh ${adminName} (Langsung Diproses: Ya)`;
+      }
+
+      if (note.includes('Pilihan "Langsung jadi Proses?": Tidak')) {
+        return `Penugasan operator oleh ${adminName} (Langsung Diproses: Tidak)`;
+      }
+
+      return `Penugasan operator oleh ${adminName}`;
+    }
 
     if (act === 'revisi' || act === 'need_revision') return `Permintaan revisi diajukan`;
 

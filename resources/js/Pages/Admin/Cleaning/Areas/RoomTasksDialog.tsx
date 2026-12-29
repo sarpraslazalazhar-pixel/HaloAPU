@@ -298,8 +298,8 @@ export default function RoomTasksDialog({
             cleaning_area_id: area.id,
             title: title.trim() || 'Pembersihan Pagi',
             frequency,
-            days_of_week: frequency === 'weekly' ? daysOfWeek : [],
-            days_of_month: frequency === 'monthly' ? daysOfMonth : [],
+            days_of_week: frequency === 'weekly' ? daysOfWeek : null,
+            days_of_month: frequency === 'monthly' ? daysOfMonth : null,
             start_time: startTime,
             deadline_time: deadlineTime,
             max_duration_minutes: maxDuration.trim() ? Number(maxDuration) : null,
@@ -682,6 +682,12 @@ export default function RoomTasksDialog({
                             <Switch id="room-sched-active" checked={isActive} onCheckedChange={setIsActive} />
                         </div>
                     </div>
+
+                    {Object.keys(errors).length > 0 && (
+                        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                            {Object.values(errors)[0]}
+                        </div>
+                    )}
 
                     <DialogFooter className="sm:justify-between">
                         <div>

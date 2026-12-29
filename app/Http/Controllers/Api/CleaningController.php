@@ -17,18 +17,16 @@ use Symfony\Component\HttpFoundation\Response;
 
 class CleaningController extends Controller
 {
-    private const REPORTER_ROLES = ['ob_report', 'superadmin', 'Super Admin', 'super_admin'];
-
     public function __construct(private readonly CleaningScheduleService $service) {}
 
     private function isOb(Admin $admin): bool
     {
-        return $admin->hasRole('ob');
+        return $admin->canChecklistCleaning();
     }
 
     private function isReporter(Admin $admin): bool
     {
-        return $admin->hasRole(self::REPORTER_ROLES);
+        return $admin->canManageCleaning();
     }
 
     private function forbidden(string $message = 'Akses ditolak.'): JsonResponse

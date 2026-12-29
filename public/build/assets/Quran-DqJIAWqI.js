@@ -1,1 +1,0 @@
-import"./rolldown-runtime-DAXXjFlN.js";import{ii as e,pi as t}from"./vendor-react-BejlhL4z.js";import{t as n}from"./QuranListView-hPDRbuJr.js";import{t as r}from"./UserLayout-Ddn9GTEO.js";t();var i=e();function a(){return(0,i.jsx)(r,{title:`Al-Qur'an`,children:(0,i.jsx)(n,{basePath:`/ibadah`})})}export{a as default};

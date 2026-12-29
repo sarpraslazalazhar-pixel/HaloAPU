@@ -44,8 +44,9 @@ class TicketStatusService
         array $attachments = [],
         ?string $deliverableUrl = null,
         bool $skipSparcLoop = false,
+        bool $fromAssignPrompt = false,
     ): void {
-        $updated = TicketWorkQueue::mutate($ticket, null, function (Ticket $lockedTicket, Carbon $at) use ($newStatus, $catatan, $actor, $attachments, $deliverableUrl, $skipSparcLoop) {
+        $updated = TicketWorkQueue::mutate($ticket, null, function (Ticket $lockedTicket, Carbon $at) use ($newStatus, $catatan, $actor, $attachments, $deliverableUrl, $skipSparcLoop, $fromAssignPrompt) {
             $calendar = new SlaCalculator;
             $hours = $calendar->workingHoursState($at);
             $withinWorkHours = $hours['is_open'];
@@ -165,13 +166,13 @@ class TicketStatusService
                 throw new InvalidArgumentException("Transisi status dari '{$oldStatus}' ke '{$newStatus}' tidak diizinkan.");
             }
 
-            $finalCatatan = self::applyLockedTransition($lockedTicket, $newStatus, $catatan, $actor, $attachments, $deliverableUrl, $at);
+            $notifyCatatan = self::applyLockedTransition($lockedTicket, $newStatus, $catatan, $actor, $attachments, $deliverableUrl, $at, $fromAssignPrompt);
 
             if (! $withinWorkHours && in_array($newStatus, TicketWorkQueue::ACTIVE_STATUSES, true)) {
                 TicketWorkQueue::recordOvertimeIfNeeded($lockedTicket, $actor?->id, $at, $calendar);
             }
 
-            DB::afterCommit(fn () => self::notifyTransition($lockedTicket, $actor, $finalCatatan, $skipSparcLoop));
+            DB::afterCommit(fn () => self::notifyTransition($lockedTicket, $actor, $notifyCatatan, $skipSparcLoop));
         });
 
         $ticket->setRawAttributes($updated->getAttributes(), true);
@@ -185,8 +186,12 @@ class TicketStatusService
         array $attachments,
         ?string $deliverableUrl,
         Carbon $at,
+        bool $fromAssignPrompt = false,
     ): string {
         $oldStatus = $ticket->status;
+        $isFromOpenAssignPrompt = $fromAssignPrompt
+            && $newStatus === 'on_proses'
+            && ($oldStatus === 'open' || ($oldStatus === 'pending' && $ticket->assignment_resume_status === 'open'));
         $sla = $ticket->slaTracking()->lockForUpdate()->first();
 
         if ($sla) {
@@ -230,16 +235,22 @@ class TicketStatusService
             }
         }
 
-        $finalCatatan = $catatan ?? "Status tiket diubah dari {$oldStatus} menjadi {$newStatus}";
+        $notifyCatatan = filled($catatan) ? $catatan : "Status tiket diubah dari {$oldStatus} menjadi {$newStatus}";
+        $auditSuffix = 'melalui konfirmasi "Langsung jadi Proses?" saat penugasan operator';
+        $logCatatan = $isFromOpenAssignPrompt
+            ? (filled($catatan) ? "{$catatan}\n({$auditSuffix})" : "{$notifyCatatan} ({$auditSuffix})")
+            : $notifyCatatan;
+
         if ($deliverableUrl) {
-            $finalCatatan .= " | Hasil: {$deliverableUrl}";
+            $notifyCatatan .= " | Hasil: {$deliverableUrl}";
+            $logCatatan .= " | Hasil: {$deliverableUrl}";
         }
 
         $log = TicketLog::create([
             'ticket_id' => $ticket->id,
             'admin_id' => $actor?->id,
             'aksi' => $newStatus,
-            'catatan' => $finalCatatan,
+            'catatan' => $logCatatan,
         ]);
 
         if (! empty($attachments)) {
@@ -275,7 +286,7 @@ class TicketStatusService
             }
         }
 
-        return $finalCatatan;
+        return $notifyCatatan;
     }
 
     private static function notifyTransition(Ticket $ticket, ?Admin $actor, string $finalCatatan, bool $skipSparcLoop): void

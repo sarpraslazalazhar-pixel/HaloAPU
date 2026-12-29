@@ -167,7 +167,7 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
         category: '',
         description: '',
         default_photo_required: false,
-        sort_order: 0,
+        sort_order: '',
         is_active: true,
     });
 
@@ -269,6 +269,8 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
         const payload = {
             ...scheduleForm.data,
             cleaning_area_id: Number(scheduleForm.data.cleaning_area_id),
+            days_of_week: scheduleForm.data.frequency === 'weekly' ? scheduleForm.data.days_of_week : null,
+            days_of_month: scheduleForm.data.frequency === 'monthly' ? scheduleForm.data.days_of_month : null,
             max_duration_minutes: scheduleForm.data.max_duration_minutes
                 ? Number(scheduleForm.data.max_duration_minutes)
                 : null,
@@ -305,7 +307,7 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
             category: '',
             description: '',
             default_photo_required: false,
-            sort_order: 0,
+            sort_order: '',
             is_active: true,
         });
         setTaskModalOpen(true);
@@ -319,7 +321,7 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
             category: task.category ?? '',
             description: task.description ?? '',
             default_photo_required: task.default_photo_required,
-            sort_order: task.sort_order,
+            sort_order: task.sort_order > 0 ? String(task.sort_order) : '',
             is_active: task.is_active,
         });
         setTaskModalOpen(true);
@@ -327,6 +329,11 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
 
     const submitTask = (e: React.FormEvent) => {
         e.preventDefault();
+
+        const payload = {
+            ...taskForm.data,
+            sort_order: taskForm.data.sort_order.trim() === '' ? 0 : Number(taskForm.data.sort_order),
+        };
 
         const options = {
             preserveScroll: true,
@@ -342,9 +349,9 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
         };
 
         if (editingTask) {
-            router.put(route('admin.cleaning.tasks.update', editingTask.id), taskForm.data, options);
+            router.put(route('admin.cleaning.tasks.update', editingTask.id), payload, options);
         } else {
-            router.post(route('admin.cleaning.tasks.store'), taskForm.data, options);
+            router.post(route('admin.cleaning.tasks.store'), payload, options);
         }
     };
 
@@ -833,8 +840,9 @@ export default function CleaningSchedulesIndex({ schedules, areas, tasks, obAdmi
                                     id="task-sort"
                                     type="number"
                                     min={0}
+                                    placeholder="0"
                                     value={taskForm.data.sort_order}
-                                    onChange={(e) => taskForm.setData('sort_order', Number(e.target.value) || 0)}
+                                    onChange={(e) => taskForm.setData('sort_order', e.target.value)}
                                 />
                             </div>
                         </div>

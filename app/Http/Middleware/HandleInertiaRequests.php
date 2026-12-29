@@ -61,6 +61,7 @@ class HandleInertiaRequests extends Middleware
                 ],
                 'is_super_admin' => fn () => $adminUser ? $adminUser->hasRole(['superadmin', 'Super Admin']) : false,
                 'roles' => fn () => $adminUser ? $adminUser->getRoleNames()->values()->all() : [],
+                'can_checklist_cleaning' => fn () => $adminUser ? $adminUser->canChecklistCleaning() : false,
                 'can_assess_ticket_workload' => fn () => $adminUser ? $adminUser->can('assess-ticket-workload') : false,
                 'permissions' => fn () => $adminUser
                     ? Cache::remember(

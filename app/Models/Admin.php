@@ -70,6 +70,56 @@ class Admin extends Authenticatable
             || $this->checkPermissionTo('akses-assign-operator');
     }
 
+    /**
+     * Mengecek hak akses scan & checklist kebersihan OB secara eksplisit
+     * (tidak ikut ter-bypass oleh Gate::before milik Super Admin).
+     */
+    public function canChecklistCleaning(): bool
+    {
+        if ($this->hasRole('ob')) {
+            return true;
+        }
+
+        if ($this->hasDirectPermission('akses-checklist-kebersihan')) {
+            return true;
+        }
+
+        return $this->getPermissionsViaRoles()->contains('name', 'akses-checklist-kebersihan');
+    }
+
+    /**
+     * Mengecek hak akses manajemen & monitoring kebersihan OB.
+     */
+    public function canManageCleaning(): bool
+    {
+        if ($this->hasRole(['ob_report', 'superadmin', 'Super Admin', 'super_admin'])) {
+            return true;
+        }
+
+        if ($this->hasDirectPermission('akses-kelola-kebersihan')) {
+            return true;
+        }
+
+        return $this->getPermissionsViaRoles()->contains('name', 'akses-kelola-kebersihan');
+    }
+
+    /** Scope seluruh admin yang diizinkan melakukan scan & checklist kebersihan OB. */
+    public function scopeCleaningWorkers($query)
+    {
+        return $query->where(function ($q) {
+            $q->whereHas('roles', fn ($r) => $r
+                ->where('guard_name', 'admin')
+                ->where(fn ($rr) => $rr
+                    ->where('name', 'ob')
+                    ->orWhereHas('permissions', fn ($p) => $p->where('name', 'akses-checklist-kebersihan'))
+                )
+            )->orWhereHas('permissions', fn ($p) => $p
+                ->where('guard_name', 'admin')
+                ->where('name', 'akses-checklist-kebersihan')
+            );
+        });
+    }
+
     public function units()
     {
         return $this->belongsToMany(Unit::class, 'admin_unit', 'admin_id', 'unit_id');

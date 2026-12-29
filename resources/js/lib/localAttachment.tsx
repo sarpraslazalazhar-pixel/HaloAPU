@@ -38,6 +38,8 @@ export const TICKET_ATTACHMENT_EXTENSIONS = new Set([
   'zip',
 ]);
 
+export const TICKET_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp']);
+
 export interface TicketAttachmentValidationResult {
   nextFiles: File[];
   addedCount: number;

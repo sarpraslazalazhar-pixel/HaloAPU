@@ -85,7 +85,7 @@ class CleaningScheduleController extends Controller
             ])->values()->all();
 
         $obAdmins = Admin::query()
-            ->role('ob', 'admin')
+            ->cleaningWorkers()
             ->orderBy('name')
             ->get(['id', 'name', 'username'])
             ->map(fn (Admin $a) => [
@@ -258,9 +258,9 @@ class CleaningScheduleController extends Controller
                 CleaningSchedule::FREQ_WEEKLY,
                 CleaningSchedule::FREQ_MONTHLY,
             ])],
-            'days_of_week' => ['nullable', 'required_if:frequency,weekly', 'array', 'min:1'],
+            'days_of_week' => ['exclude_unless:frequency,weekly', 'required', 'array', 'min:1'],
             'days_of_week.*' => ['integer', 'min:1', 'max:7'],
-            'days_of_month' => ['nullable', 'required_if:frequency,monthly', 'array', 'min:1'],
+            'days_of_month' => ['exclude_unless:frequency,monthly', 'required', 'array', 'min:1'],
             'days_of_month.*' => ['integer', 'min:1', 'max:31'],
             'start_time' => ['required', 'regex:/^\d{2}:\d{2}(:\d{2})?$/'],
             'deadline_time' => ['required', 'regex:/^\d{2}:\d{2}(:\d{2})?$/'],

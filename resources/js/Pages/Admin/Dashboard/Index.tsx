@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { StatusBadge } from '@/Components/StatusBadge';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import MonthlyUnitChart from '@/Components/Charts/MonthlyUnitChart';
 import SubUnitChart from '@/Components/Charts/SubUnitChart';
-import { AlertTriangle, Eye, Clock, Hourglass, Folder, CheckCircle, XCircle, Calendar, Star, Plus, UserCheck, Smartphone } from 'lucide-react';
+import { AlertTriangle, Eye, Clock, Hourglass, Folder, CheckCircle, XCircle, Calendar, Star, Plus, UserCheck } from 'lucide-react';
 import LazyECharts from '@/Components/Charts/LazyECharts';
 import { formatTicketId } from '@/lib/utils';
 import IbadahHubCard from '@/Components/Ibadah/IbadahHubCard';
@@ -194,9 +194,6 @@ export default function DashboardIndex({
     csatTrend = [],
     tiketBulanan = [],
 }: DashboardProps) {
-    const { auth } = usePage<any>().props;
-    const isObRole = Array.isArray(auth?.roles) && auth.roles.includes('ob');
-
     const [month, setMonth] = useState<string>(
         filters?.month !== null && filters?.month !== undefined ? String(filters.month) : ''
     );
@@ -322,18 +319,6 @@ export default function DashboardIndex({
                     </div>
                 </div>
             </div>
-
-            {isObRole && (
-                <div className="mb-6 flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-                    <Smartphone className="h-5 w-5 text-sky-600 shrink-0 mt-0.5" />
-                    <div>
-                        <p className="font-semibold">Gunakan Aplikasi HaloAPU Mobile untuk Tugas Kebersihan</p>
-                        <p className="text-xs text-sky-800/85 mt-0.5">
-                            Pemindaian QR Code ruangan, checklist kebersihan, dan unggah foto bukti dilakukan langsung melalui aplikasi <strong>HaloAPU Mobile</strong>.
-                        </p>
-                    </div>
-                </div>
-            )}
 
             <div className="mb-6">
                 <IbadahHubCard basePath="/admin/ibadah" />

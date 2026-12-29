@@ -24,13 +24,22 @@ class CleaningMonitorController extends Controller
         $filters = $request->validate([
             'date_from' => 'nullable|date_format:Y-m-d',
             'date_to' => 'nullable|date_format:Y-m-d|after_or_equal:date_from',
-            'status' => 'nullable|in:in_progress,completed_on_time,completed_late,missed',
+            'status' => 'nullable|in:in_progress,completed_on_time,completed_late,missed,pending',
+            'floor' => 'nullable|string|max:100',
             'area_id' => 'nullable|integer',
             'ob_admin_id' => 'nullable|integer',
             'search' => 'nullable|string|max:100',
         ]);
 
-        $monitor = $this->service->buildMonitorData($filters, true);
+        // Filter tabel log hanya mendukung status log (pending tidak tersimpan di cleaning_logs).
+        $logFilters = $filters;
+        if (($logFilters['status'] ?? null) === 'pending') {
+            $logFilters['status'] = null;
+        }
+
+        $monitor = $this->service->buildMonitorData($logFilters, true);
+        $admin = auth('admin')->user();
+        $board = $this->service->buildDailyBoardData($filters, $admin, true);
 
         // Gunakan route web (auth:admin session) untuk pratinjau foto di browser.
         $monitor['items'] = collect($monitor['items'])->map(function (array $item) {
@@ -44,18 +53,28 @@ class CleaningMonitorController extends Controller
             return $item;
         })->values()->all();
 
-        $areas = CleaningArea::query()
+        $allAreas = CleaningArea::query()
             ->with('parent:id,name')
             ->orderBy('sort_order')
             ->orderBy('name')
-            ->get()
-            ->map(fn (CleaningArea $a) => [
-                'id' => $a->id,
-                'name' => $a->full_name,
-            ])->values()->all();
+            ->get();
+
+        $areas = $allAreas->map(fn (CleaningArea $a) => [
+            'id' => $a->id,
+            'name' => $a->full_name,
+            'floor_or_building' => $a->floor_or_building,
+        ])->values()->all();
+
+        $floors = $allAreas
+            ->pluck('floor_or_building')
+            ->filter(fn ($v) => is_string($v) && trim($v) !== '')
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
 
         $obAdmins = Admin::query()
-            ->role('ob', 'admin')
+            ->cleaningWorkers()
             ->orderBy('name')
             ->get(['id', 'name', 'username'])
             ->map(fn (Admin $a) => [
@@ -66,8 +85,14 @@ class CleaningMonitorController extends Controller
         return Inertia::render('Admin/Cleaning/Monitor/Index', [
             'summary' => $monitor['summary'],
             'logs' => $monitor['items'],
-            'filters' => $monitor['filters'],
+            'board' => $board,
+            'filters' => [
+                ...$monitor['filters'],
+                'floor' => $filters['floor'] ?? null,
+                'status' => $filters['status'] ?? null,
+            ],
             'areas' => $areas,
+            'floors' => $floors,
             'obAdmins' => $obAdmins,
         ]);
     }

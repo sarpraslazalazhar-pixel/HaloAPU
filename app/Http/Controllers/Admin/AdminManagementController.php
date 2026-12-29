@@ -15,7 +15,7 @@ class AdminManagementController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Admin::with(['roles', 'subUnits', 'units'])->withCount('devices');
+        $query = Admin::with(['roles', 'permissions', 'subUnits', 'units'])->withCount('devices');
 
         if ($search = $request->get('search')) {
             $query->where(function ($q) use ($search) {
@@ -56,6 +56,7 @@ class AdminManagementController extends Controller
             'sub_units.*' => 'exists:sub_units,id',
             'units' => 'nullable|array',
             'units.*' => 'exists:units,id',
+            'can_cleaning_checklist' => 'nullable|boolean',
         ]);
 
         $currentAdmin = auth('admin')->user();
@@ -81,6 +82,16 @@ class AdminManagementController extends Controller
             $admin->units()->sync($validated['units']);
         }
 
+        if (! empty($validated['can_cleaning_checklist'])) {
+            $perm = \Spatie\Permission\Models\Permission::firstOrCreate([
+                'name' => 'akses-checklist-kebersihan',
+                'guard_name' => 'admin',
+            ]);
+            $admin->givePermissionTo($perm);
+        }
+
+        \Illuminate\Support\Facades\Cache::forget("admin_perms_{$admin->id}");
+
         return back()->with('success', "Operator {$admin->username} berhasil ditambahkan.");
     }
 
@@ -99,6 +110,7 @@ class AdminManagementController extends Controller
             'sub_units.*' => 'exists:sub_units,id',
             'units' => 'nullable|array',
             'units.*' => 'exists:units,id',
+            'can_cleaning_checklist' => 'nullable|boolean',
         ]);
 
         $currentAdmin = auth('admin')->user();
@@ -133,6 +145,17 @@ class AdminManagementController extends Controller
         } else {
             $admin->units()->detach();
         }
+
+        $perm = \Spatie\Permission\Models\Permission::firstOrCreate([
+            'name' => 'akses-checklist-kebersihan',
+            'guard_name' => 'admin',
+        ]);
+        if (! empty($validated['can_cleaning_checklist'])) {
+            $admin->givePermissionTo($perm);
+        } elseif ($admin->hasDirectPermission($perm)) {
+            $admin->revokePermissionTo($perm);
+        }
+        \Illuminate\Support\Facades\Cache::forget("admin_perms_{$admin->id}");
 
         return back()->with('success', "Operator {$admin->username} berhasil diperbarui.");
     }

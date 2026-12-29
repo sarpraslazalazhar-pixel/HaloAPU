@@ -276,4 +276,146 @@ class CleaningWebAndExportTest extends TestCase
                 ->has('obAdmins')
             );
     }
+
+    public function test_daily_schedule_accepts_empty_day_arrays_and_operator_with_checklist_permission(): void
+    {
+        $coordinator = $this->adminWithRole('ob_report');
+        $operator = $this->adminWithRole('operator');
+        $operator->givePermissionTo('akses-checklist-kebersihan');
+
+        $area = CleaningArea::create(['name' => 'Pantry']);
+        $task = CleaningTask::create(['name' => 'Cuci Wastafel']);
+
+        // Simpan jadwal harian dengan array hari kosong seperti payload dialog UI.
+        $this->asAdmin($coordinator)->post('/admin/cleaning/schedules', [
+            'cleaning_area_id' => $area->id,
+            'title' => 'Pembersihan Pagi',
+            'frequency' => 'daily',
+            'days_of_week' => [],
+            'days_of_month' => [],
+            'start_time' => '06:00',
+            'deadline_time' => '09:00',
+            'assigned_admin_id' => $operator->id,
+            'is_active' => true,
+            'tasks' => [
+                ['cleaning_task_id' => $task->id, 'is_required' => true],
+            ],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $schedule = CleaningSchedule::where('cleaning_area_id', $area->id)->firstOrFail();
+        $this->assertSame('daily', $schedule->frequency);
+        $this->assertNull($schedule->days_of_week);
+        $this->assertNull($schedule->days_of_month);
+        $this->assertTrue($operator->fresh()->canChecklistCleaning());
+
+        // Operator GA dengan permission muncul di daftar obAdmins.
+        $this->asAdmin($coordinator)
+            ->get('/admin/cleaning/areas')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('obAdmins.0.id', $operator->id)
+            );
+    }
+
+    public function test_monitor_daily_board_includes_pending_zones_sla_and_active_ob_tickets(): void
+    {
+        $coordinator = $this->adminWithRole('ob_report');
+        $ob = $this->adminWithRole('ob');
+
+        $floor = CleaningArea::create([
+            'name' => 'Lantai 2',
+            'floor_or_building' => 'Gedung Utama',
+        ]);
+        $roomDone = CleaningArea::create([
+            'parent_id' => $floor->id,
+            'name' => 'Ruang Kerja Lt. 2',
+            'code' => 'QR-L2-RK',
+            'floor_or_building' => 'Gedung Utama',
+        ]);
+        $roomPending = CleaningArea::create([
+            'parent_id' => $floor->id,
+            'name' => 'Pantry Lt. 2',
+            'code' => 'QR-L2-PT',
+            'floor_or_building' => 'Gedung Utama',
+        ]);
+
+        $task1 = CleaningTask::create(['name' => 'Menyapu']);
+        $task2 = CleaningTask::create(['name' => 'Mengepel']);
+
+        $schedDone = CleaningSchedule::create([
+            'cleaning_area_id' => $roomDone->id,
+            'title' => 'Shift Pagi',
+            'frequency' => 'daily',
+            'start_time' => '06:00:00',
+            'deadline_time' => '09:00:00',
+        ]);
+        $schedDone->scheduleTasks()->create(['cleaning_task_id' => $task1->id, 'sort_order' => 0]);
+        $schedDone->scheduleTasks()->create(['cleaning_task_id' => $task2->id, 'sort_order' => 1]);
+
+        $schedPending = CleaningSchedule::create([
+            'cleaning_area_id' => $roomPending->id,
+            'title' => 'Shift Pagi',
+            'frequency' => 'daily',
+            'start_time' => '06:00:00',
+            'deadline_time' => '09:00:00',
+        ]);
+        $schedPending->scheduleTasks()->create(['cleaning_task_id' => $task1->id, 'sort_order' => 0]);
+
+        app(CleaningScheduleService::class)->submitChecklist(
+            $ob,
+            $schedDone,
+            [
+                'scheduled_date' => '2026-12-22',
+                'client_submission_id' => 'board-done-1',
+                'items' => [
+                    ['cleaning_task_id' => $task1->id, 'is_checked' => true],
+                    ['cleaning_task_id' => $task2->id, 'is_checked' => true],
+                ],
+            ]
+        );
+
+        $unit = \App\Models\Unit::create(['nama_unit' => 'GA', 'aktif' => true]);
+        $subUnit = \App\Models\SubUnit::create([
+            'unit_id' => $unit->id,
+            'nama_layanan' => 'Sabun / Tisu Habis',
+            'aktif' => true,
+        ]);
+
+        $activeObTicket = \App\Models\Ticket::create([
+            'created_by_admin_id' => $ob->id,
+            'unit_id' => $unit->id,
+            'sub_unit_id' => $subUnit->id,
+            'form_data' => ['keterangan' => 'Refill sabun cuci tangan menipis.'],
+            'status' => 'on_proses',
+            'priority' => 'Sedang',
+            'source' => 'mobile',
+        ]);
+
+        \App\Models\Ticket::create([
+            'created_by_admin_id' => $ob->id,
+            'unit_id' => $unit->id,
+            'sub_unit_id' => $subUnit->id,
+            'form_data' => ['keterangan' => 'Sudah selesai sebelumnya.'],
+            'status' => 'solve',
+            'priority' => 'Sedang',
+            'source' => 'mobile',
+        ]);
+
+        $this->asAdmin($coordinator)
+            ->get('/admin/cleaning/monitor?date_from=2026-12-22&date_to=2026-12-22&floor=Gedung%20Utama')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Cleaning/Monitor/Index')
+                ->where('board.summary.total', 2)
+                ->where('board.summary.completed_on_time', 1)
+                ->where('board.summary.completed_total', 1)
+                ->where('board.summary.pending', 1)
+                ->where('board.summary.sla_percent', 50)
+                ->has('board.zones', 2)
+                ->where('board.ob_tickets_count', 1)
+                ->where('board.ob_tickets.0.id', $activeObTicket->id)
+                ->where('board.ob_tickets.0.snippet', 'Refill sabun cuci tangan menipis.')
+                ->has('floors', 1)
+            );
+    }
 }

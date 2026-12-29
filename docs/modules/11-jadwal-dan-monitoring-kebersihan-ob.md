@@ -1,7 +1,7 @@
 # Modul 11 — Jadwal & Monitoring Kebersihan OB
 
 > **Kode Modul:** `MOD-11`  
-> **Cakupan Peran:** `ob` (Mobile Checklist), `ob_report` (Koordinator OB/GA Web & Mobile), `Admin` non-OB (Scan QR Read-Only), `superadmin` / `Super Admin` / `super_admin`  
+> **Cakupan Peran:** `akses-checklist-kebersihan` atau legacy `ob` (Mobile Checklist + hak tiket GA sesuai `units`/`sub_units`), `ob_report` / `akses-kelola-kebersihan` (Koordinator OB/GA Web & Mobile), `Admin` non-OB (Scan QR Read-Only), `superadmin` / `Super Admin` / `super_admin`  
 > **Terakhir Diperbarui:** 2026-12-22  
 > **Status:** Aktif
 
@@ -29,19 +29,25 @@ Modul ini mengelola penjadwalan dan monitoring kebersihan ruangan/sub-area berba
 - Jadwal dengan `deadline_time <= start_time` diperlakukan sebagai shift lintas tengah malam (`CleaningSchedule::windowFor()`).
 
 ### 2.3 API Operasional & Foto Bukti Privat (`Api\CleaningController`, `CleaningScheduleService`)
-- `POST /api/admin/cleaning/scan`: menerima `{ qr_token: uuid, schedule_id? }`. Role `ob` mendapat `mode: 'checklist'` sekaligus memulai/melanjutkan `cleaning_logs` dengan `scanned_at`; role `ob_report`, `Admin` non-OB, dan `superadmin` mendapat `mode: 'readonly'` berisi keterangan ruangan dan log kebersihan terakhir.
-- `POST /api/admin/cleaning/submit` (khusus `hasRole('ob')`): menerima multipart `items`, `client_submission_id` (idempotency replay), `scanned_at`, `completed_at`, `is_offline_submission`, `notes`, `photos[]`, dan `photo_task_ids[]`.
+- `POST /api/admin/cleaning/scan`: menerima `{ qr_token: uuid, schedule_id? }`. Admin dengan `canChecklistCleaning()` (direct/role permission `akses-checklist-kebersihan` atau legacy role `ob`) mendapat `mode: 'checklist'` sekaligus memulai/melanjutkan `cleaning_logs` dengan `scanned_at`; admin lainnya (`ob_report`, `Admin` non-OB, dan `superadmin` tanpa permission eksplisit) mendapat `mode: 'readonly'` berisi keterangan ruangan dan log kebersihan terakhir.
+- `POST /api/admin/cleaning/submit` (khusus `canChecklistCleaning()`): menerima multipart `items`, `client_submission_id` (idempotency replay), `scanned_at`, `completed_at`, `is_offline_submission`, `notes`, `photos[]`, dan `photo_task_ids[]`.
   - Maksimal foto = jumlah tugas aktif pada jadwal (`0` foto tetap diizinkan).
   - Format foto dibatasi `image/webp` dan `image/avif`; disimpan di disk privat `storage/app/private/cleaning/YYYY/MM/{uuid}.{ext}`.
   - Konversi server opsional ke AVIF (`CLEANING_CONVERT_TO_AVIF=true`) otomatis fallback ke WebP bila GD/AVIF tidak tersedia.
   - Status dihitung otomatis (`completed_on_time` / `completed_late` + `late_reason`).
-- `GET /api/admin/cleaning/my-today` (khusus `ob`): daftar jadwal aktif hari ini dan ringkasan KPI OB.
-- `GET /api/admin/cleaning/monitor` (`ob_report` / `superadmin`): rekap log dan KPI berdasarkan tanggal/status/area/OB/pencarian.
-- `GET /api/admin/cleaning/attachments/{id}`: streaming inline private dengan `X-Content-Type-Options: nosniff` (diizinkan untuk `ob_report`, `superadmin`, atau `ob` pemilik log).
+- `GET /api/admin/cleaning/my-today` (khusus `canChecklistCleaning()`): daftar jadwal aktif hari ini dan ringkasan KPI OB.
+- `GET /api/admin/cleaning/monitor` (`canManageCleaning()`): rekap log dan KPI berdasarkan tanggal/status/area/OB/pencarian.
+- `GET /api/admin/cleaning/attachments/{id}`: streaming inline private dengan `X-Content-Type-Options: nosniff` (diizinkan untuk `canManageCleaning()` atau pemilik log).
 
-### 2.4 Web Monitoring & Export Excel (`CleaningMonitorController`, `LaporanKebersihanObExport`)
-- Halaman `/admin/cleaning/monitor` menampilkan KPI harian, filter tanggal/ruangan/OB/status/kata kunci, tabel log lengkap timestamp hingga detik, modal detail checklist, serta pratinjau foto privat dengan `ZoomableImageViewer` via route web `/admin/cleaning/attachments/{attachment}`.
+### 2.4 Web Monitoring Harian (Peta Status Zona), Tiket Aktif OB & Export Excel (`CleaningMonitorController`, `Monitor/Index.tsx`, `LaporanKebersihanObExport`)
+- Halaman `/admin/cleaning/monitor` menampilkan **dua tampilan**:
+  1. **Peta Harian (default)**: banner monitoring dengan auto-refresh ringan tiap 30 detik (saat tab aktif), 4 kartu KPI (*SLA Kepatuhan*, *Zona Selesai*, *Proses & Kendala*, *Tiket Aktif OB*), grid 2 kolom **Peta Status Zona Gedung** yang memuat seluruh jadwal aktif tanggal terpilih (termasuk yang masih `pending` / *Belum*) lengkap legenda filter interaktif, progres tugas `X/Y`, dan jumlah foto, serta panel kanan **Tiket Terkait OB** berisi tiket aktif yang dilaporkan petugas `Admin::cleaningWorkers()` (`url` hanya aktif bila viewer berhak membuka tiket). Klik kartu membuka modal detail log (termasuk foto bukti + `ZoomableImageViewer`) atau modal jadwal & checklist bila belum discan.
+  2. **Tabel Log & Export**: tabel log lengkap rentang tanggal `date_from`–`date_to` dan timestamp hingga detik, serta pratinjau foto privat via route web `/admin/cleaning/attachments/{attachment}`.
+- Filter mendukung tanggal, gedung/lantai (`floor`), ruangan, petugas OB, status (termasuk `pending` di Peta Harian), dan kata kunci.
 - Export Excel `/admin/cleaning/monitor/export` mengunduh `.xlsx` A4 Landscape 15 kolom dengan pewarnaan status, freeze pane, dan autofilter.
+
+### 2.4.1 Kompresi Foto Bukti Mobile (`CleaningPhotoService`)
+- Aplikasi Flutter (`lib/core/services/cleaning_photo_service.dart`) mengambil foto khusus kamera dan menjalankan kompresi WebP bertahap (`compressToTargetSize`) menuju target **`<= 100 KB`** (dimulai `1024px` q`68` hingga `640px` q`30`, EXIF dihapus), dan menyimpan hasil terkecil bila semua langkah masih sedikit di atas batas.
 
 ### 2.5 Otomatisasi Scheduler (`routes/console.php` in-process)
 - `cleaning:mark-missed {--date=} {--dry-run}` — tiap 15 menit (`withoutOverlapping(10)`).
@@ -54,20 +60,23 @@ Modul ini mengelola penjadwalan dan monitoring kebersihan ruangan/sub-area berba
 | Guard / Peran | `/api/admin/cleaning/*` | `scan` | `submit` / `my-today` | `monitor` | `attachments/{id}` | Web `/admin/cleaning/*` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Guest / `User` | `403` | `403` | `403` | `403` | `403` | Redirect `/login` |
-| `Admin` role `ob` | Ya | `checklist` | Ya | `403` | Milik sendiri | `403` (banner info di Dasbor) |
-| `Admin` role `ob_report` | Ya | `readonly` | `403` | Ya | Semua | Ya |
+| `Admin` dengan `akses-checklist-kebersihan` atau role `ob` | Ya | `checklist` | Ya | `403` | Milik sendiri | `403` (kecuali juga memiliki `akses-kelola-kebersihan`) |
+| `Admin` role `ob_report` / `akses-kelola-kebersihan` | Ya | `readonly` | `403` | Ya | Semua | Ya |
 | `Admin` non-OB | Ya | `readonly` | `403` | `403` | `403` | `403` |
-| `superadmin` / `Super Admin` / `super_admin` | Ya | `readonly` | `403` | Ya | Semua | Ya |
+| `superadmin` / `Super Admin` / `super_admin` | Ya | `readonly`* | `403`* | Ya | Semua | Ya |
+
+> **Paritas Tiket GA:** Tidak ada pembatasan khusus terhadap `akses-checklist-kebersihan` maupun role `ob` pada modul tiketing/booking/peminjaman alat (`Ticket::incomingFor`, `Ticket::accessibleBy`, `EquipmentLoanService::canManageLoanTicket`). Untuk akun OB yang juga menyetujui & memproses tiket GA, berikan peran **`operator`** (atau `Koordinator`) + Tim **`GA`** (beserta layanan/`sub_units` GA) lalu centang **Izinkan Scan & Checklist Kebersihan (OB)** di Manajemen Operator.
+> `*` Super Admin tetap `readonly` pada scan & ditolak pada `submit` kecuali diberi permission eksplisit `akses-checklist-kebersihan` (`Admin::canChecklistCleaning()` melewati wildcard `Gate::before`).
 
 - Middleware `EnsureAdminCleaningAccess` (`cleaning.admin`) dipasang sebelum validasi Sanctum untuk menjamin guest dan `User` selalu menerima `403 Forbidden`.
-- Role `ob`, `ob_report`, dan permission `akses-kelola-kebersihan` dibuat lewat migrasi idempoten `2026_12_22_000002_seed_cleaning_roles_and_permissions.php` (aman dijalankan di cPanel tanpa `db:seed`).
+- Role `ob`, `ob_report`, serta permission `akses-kelola-kebersihan` dan `akses-checklist-kebersihan` dibuat lewat migrasi idempoten `2026_12_22_000002_seed_cleaning_roles_and_permissions.php` dan `2026_12_22_000003_add_cleaning_checklist_permission.php` (aman dijalankan di cPanel tanpa `db:seed`).
 
 ---
 
 ## 4. Model, Konfigurasi & Berkas Utama
 
 - **Config**: `config/cleaning.php` (`CLEANING_STORAGE_DISK`, `CLEANING_PHOTO_MAX_KB`, `CLEANING_PHOTO_RETENTION_DAYS`, `CLEANING_CONVERT_TO_AVIF`, `CLEANING_AVIF_QUALITY`).
-- **Migrasi**: `2026_12_22_000001_create_cleaning_tables.php`, `2026_12_22_000002_seed_cleaning_roles_and_permissions.php`.
+- **Migrasi**: `2026_12_22_000001_create_cleaning_tables.php`, `2026_12_22_000002_seed_cleaning_roles_and_permissions.php`, `2026_12_22_000003_add_cleaning_checklist_permission.php`.
 - **Model**: `CleaningArea`, `CleaningTask`, `CleaningSchedule`, `CleaningScheduleTask`, `CleaningLog`, `CleaningLogItem`, `CleaningLogAttachment`.
 - **Service & Export**: `app/Services/CleaningScheduleService.php`, `app/Exports/LaporanKebersihanObExport.php`.
 - **Controller & Middleware**: `EnsureAdminCleaningAccess`, `Api\CleaningController`, `Admin\CleaningAreaController`, `Admin\CleaningScheduleController`, `Admin\CleaningMonitorController`.
@@ -89,5 +98,8 @@ Modul ini mengelola penjadwalan dan monitoring kebersihan ruangan/sub-area berba
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-29 | `Feat` | Redesign `/admin/cleaning/monitor` dengan tampilan default **Peta Harian** (KPI SLA/Zona Selesai/Proses & Kendala/Tiket Aktif OB, grid status zona per ruangan termasuk status `Belum`, legenda filter interaktif, panel tiket aktif laporan OB, auto-refresh 30 detik, toggle ke Tabel Log & Export Excel), serta kompresi foto bukti mobile WebP bertahap target `<= 100 KB` (`CleaningPhotoService::compressToTargetSize` + unit test). | `CleaningScheduleService.php`, `CleaningMonitorController.php`, `Monitor/Index.tsx`, `CleaningWebAndExportTest.php`, `cleaning_photo_service.dart` |
+| 2026-12-22 | `Fix` | Perjelas panduan penugasan peran `operator` + Tim `GA` untuk akun OB di Manajemen Operator, rapikan spasi `generateRandomPassword()`, tambah test paritas persetujuan & pemrosesan tiket GA untuk operator berizin `akses-checklist-kebersihan`, dan perbaiki input urutan (`#area-sort`/`#task-sort`) agar tidak terjebak angka `0`. | `ManajemenOperator/Index.tsx`, `CleaningApiAccessTest.php`, `Areas/Index.tsx`, `Schedules/Index.tsx` |
+| 2026-12-22 | `Fix` | Perbaiki gagal simpan jadwal harian dari modal **Atur Tugas** (`days_of_week`/`days_of_month` kosong ditolak rule `array\|min:1` — diubah ke `null` + `exclude_unless` & tampilkan banner error validasi). Tambah permission `akses-checklist-kebersihan` via migrasi idempoten agar admin GA/operator biasa bisa melakukan scan & checklist tanpa dipisah ke role khusus OB (`Admin::canChecklistCleaning()`, `scopeCleaningWorkers()`, checkbox di Manajemen Operator & Manajemen Peran, hapus banner pengalihan OB di Dasbor Web). | `2026_12_22_000003_*`, `Admin.php`, `RoomTasksDialog.tsx`, `AdminManagementController.php` |
 | 2026-12-22 | `Feat` | Redesign `/admin/cleaning/areas` menjadi hierarki **Gedung → Lantai/Zona → Ruangan**, tambah modal **Atur Tugas & Jadwal** inline (`RoomTasksDialog.tsx`) + endpoint `POST /admin/cleaning/tasks/quick`, pewarisan otomatis `floor_or_building` dari induk, fitur **Simpan & Tambah Lagi**, dan tautan dua arah dengan `/admin/cleaning/schedules`. | `CleaningAreaController`, `CleaningScheduleController`, `Areas/Index.tsx`, `RoomTasksDialog.tsx` |
 | 2026-12-22 | `Feat` | Rilis penuh modul Jadwal & Monitoring Kebersihan OB (migrasi, RBAC `ob`/`ob_report`, REST API, storage privat WebP/AVIF, cron in-process, Web Inertia Area/QR/Jadwal/Monitoring + Export Excel, dan pembatasan tugas aktif pada submit). | `Cleaning*`, `LaporanKebersihanObExport`, `routes/web.php` |

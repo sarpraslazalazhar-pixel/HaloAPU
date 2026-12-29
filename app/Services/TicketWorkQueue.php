@@ -460,14 +460,20 @@ class TicketWorkQueue
         });
     }
 
-    public static function assign(Ticket $ticket, ?Admin $operator, Admin $actor): Ticket
+    public static function assign(Ticket $ticket, ?Admin $operator, Admin $actor, ?string $autoProcessDecision = null): Ticket
     {
         $targetAdminId = $operator ? (int) $operator->id : null;
+        $decision = in_array($autoProcessDecision, ['yes', 'no'], true) ? $autoProcessDecision : null;
 
-        return self::mutate($ticket, $targetAdminId, function (Ticket $locked, Carbon $at) use ($operator, $actor, $targetAdminId) {
-            if (self::adminId($locked) === $targetAdminId) {
+        return self::mutate($ticket, $targetAdminId, function (Ticket $locked, Carbon $at) use ($operator, $actor, $targetAdminId, $decision) {
+            $oldAdminId = self::adminId($locked);
+            if ($oldAdminId === $targetAdminId) {
                 return;
             }
+
+            $oldOperator = $oldAdminId !== null ? Admin::find($oldAdminId) : null;
+            $oldOperatorLabel = $oldOperator ? ($oldOperator->name ?? $oldOperator->username) : null;
+            $wasOpen = strtolower((string) $locked->status) === 'open';
 
             $readyStatus = $locked->assignment_resume_status
                 ?? $locked->work_hours_resume_status
@@ -475,11 +481,13 @@ class TicketWorkQueue
             $locked->assigned_admin_id = $targetAdminId;
             $locked->work_hours_resume_status = null;
             $locked->work_hours_sla_paused_at = null;
+
+            $note = self::buildAssignLogNote($locked, $operator, $oldOperatorLabel, $wasOpen, $readyStatus, $decision, $at);
             self::writeLog(
                 $locked,
                 $actor->id,
                 $operator ? 'assign_operator' : 'unassign_operator',
-                $operator ? 'Tiket ditugaskan ke operator: '.($operator->name ?? $operator->username) : 'Penugasan operator dilepas',
+                $note,
                 $at,
             );
 
@@ -534,12 +542,7 @@ class TicketWorkQueue
 
         $calendar = new SlaCalculator;
         $pausedByHours = $locked->work_hours_resume_status !== null;
-        $hasQueue = Ticket::where('assigned_admin_id', $adminId)
-            ->whereKeyNot($locked->id)
-            ->where('status', 'pending')
-            ->whereNotNull('assignment_queued_at')
-            ->whereNotNull('assignment_resume_status')
-            ->exists();
+        $hasQueue = self::hasQueuedTicketsFor($adminId, (int) $locked->id);
         $slotFree = $calendar->isWithinWorkingHours($at) && ! $hasQueue && ! self::hasOtherActive($locked, $adminId);
 
         if ($slotFree) {
@@ -1226,6 +1229,59 @@ class TicketWorkQueue
     private static function notifyStatusChange(Ticket $ticket): void
     {
         DB::afterCommit(fn () => app(SparcIntegrationService::class)->notifyIfEligible($ticket, 'ticket.status_updated'));
+    }
+
+    private static function hasQueuedTicketsFor(int $adminId, int $exceptTicketId): bool
+    {
+        return Ticket::where('assigned_admin_id', $adminId)
+            ->whereKeyNot($exceptTicketId)
+            ->where('status', 'pending')
+            ->whereNotNull('assignment_queued_at')
+            ->whereNotNull('assignment_resume_status')
+            ->exists();
+    }
+
+    private static function buildAssignLogNote(
+        Ticket $locked,
+        ?Admin $operator,
+        ?string $oldOperatorLabel,
+        bool $wasOpen,
+        string $readyStatus,
+        ?string $decision,
+        Carbon $at,
+    ): string {
+        if (! $operator) {
+            return $oldOperatorLabel !== null
+                ? "Penugasan operator dilepas (sebelumnya: {$oldOperatorLabel})"
+                : 'Penugasan operator dilepas';
+        }
+
+        $operatorLabel = $operator->name ?? $operator->username;
+        $note = "Tiket ditugaskan ke operator: {$operatorLabel}";
+        if ($oldOperatorLabel !== null) {
+            $note .= " (sebelumnya: {$oldOperatorLabel})";
+        }
+
+        if ($wasOpen && $decision !== null && in_array($readyStatus, self::ACTIVE_STATUSES, true)) {
+            $targetAdminId = (int) $operator->id;
+            $operatorBusy = self::hasQueuedTicketsFor($targetAdminId, (int) $locked->id)
+                || self::hasOtherActive($locked, $targetAdminId);
+            $withinWorkHours = (new SlaCalculator)->isWithinWorkingHours($at);
+
+            if ($decision === 'yes') {
+                $suffix = $operatorBusy
+                    ? 'Ya (masuk antrean karena petugas masih menangani tiket lain)'
+                    : ($withinWorkHours ? 'Ya' : 'Ya (di luar jam kerja)');
+            } else {
+                $suffix = $operatorBusy
+                    ? 'Tidak (masuk antrean karena petugas masih menangani tiket lain)'
+                    : ($withinWorkHours ? 'Tidak (status tetap Baru)' : 'Tidak (masuk antrean di luar jam kerja)');
+            }
+
+            $note .= " | Pilihan \"Langsung jadi Proses?\": {$suffix}";
+        }
+
+        return $note;
     }
 
     private static function adminId(Ticket $ticket): ?int

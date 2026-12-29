@@ -24,6 +24,14 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/Components/ui/tabs';
 import { TicketChatBox } from '@/Components/TicketChatBox';
 import { CsatDialog } from '@/Components/CsatDialog';
 import { ConfirmDialog } from '@/Components/ConfirmDialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/Components/ui/dialog';
 import { EquipmentLoanCard } from '@/Components/EquipmentLoanCard';
 import { BookingConfirmationSection } from '@/Components/BookingConfirmationSection';
 
@@ -132,6 +140,7 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
   const [showCancelBookingConfirm, setShowCancelBookingConfirm] = useState(false);
   const [showFinishBookingConfirm, setShowFinishBookingConfirm] = useState(false);
   const [showCancelTicketConfirm, setShowCancelTicketConfirm] = useState(false);
+  const [confirmProcessOnAssignOpen, setConfirmProcessOnAssignOpen] = useState(false);
 
   const isCreator = isSubmittedByMe !== undefined
     ? isSubmittedByMe
@@ -314,8 +323,8 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
     });
   };
 
-  const handleMainSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitMainForm = (selectedStatus: string, autoProcessDecision?: 'yes' | 'no') => {
+    if (isSubmitting) return;
 
     const currentAssignedId = ticket.assigned_admin_id ? String(ticket.assigned_admin_id) : '';
     const selectedAssignedId = assignData.assigned_admin_id ? String(assignData.assigned_admin_id) : '';
@@ -324,8 +333,6 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
     const currentPriority = ticket.priority || '';
     const selectedPriority = priorityData.priority || '';
     const isPriorityChanged = selectedPriority !== '' && selectedPriority !== currentPriority;
-
-    const selectedStatus = isQueued ? '' : statusData.status;
 
     if (!selectedStatus && !isOperatorChanged && !isPriorityChanged) {
       alert('Silakan pilih status, operator, atau prioritas yang ingin diubah terlebih dahulu.');
@@ -365,20 +372,40 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
     };
 
     const saveAssignment = (next: (updatedTicket?: TicketDetailData, nextWorkHours?: WorkHoursInfo | null) => void) => {
-      router.patch(route('admin.tiket.assign', ticket.id), { assigned_admin_id: selectedAssignedId }, {
+      const payload = autoProcessDecision
+        ? { assigned_admin_id: selectedAssignedId, auto_process_decision: autoProcessDecision }
+        : { assigned_admin_id: selectedAssignedId };
+
+      router.patch(route('admin.tiket.assign', ticket.id), payload, {
         preserveScroll: true,
         onSuccess: afterSuccess(next),
         onError: stop,
       });
     };
 
-    const saveStatus = (next: () => void) => {
+    const saveStatus = (next: () => void, overrideStatus?: string) => {
+      const onSuccess = afterSuccess(() => {
+        resetStatus();
+        next();
+      });
+
+      if (overrideStatus) {
+        const payload = autoProcessDecision === 'yes'
+          ? { ...statusData, status: overrideStatus, from_assign_prompt: true }
+          : { ...statusData, status: overrideStatus };
+
+        router.patch(route('admin.tiket.status', ticket.id), payload, {
+          preserveScroll: true,
+          onSuccess,
+          onError: stop,
+        });
+
+        return;
+      }
+
       patchStatus(route('admin.tiket.status', ticket.id), {
         preserveScroll: true,
-        onSuccess: afterSuccess(() => {
-          resetStatus();
-          next();
-        }),
+        onSuccess,
         onError: stop,
       });
     };
@@ -391,7 +418,7 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
           setStatusData('status', '');
           savePriority();
         } else {
-          saveStatus(savePriority);
+          saveStatus(savePriority, selectedStatus);
         }
       });
     } else if (selectedStatus) {
@@ -402,6 +429,32 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
       savePriority();
     }
   };
+
+  const handleMainSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    const currentAssignedId = ticket.assigned_admin_id ? String(ticket.assigned_admin_id) : '';
+    const selectedAssignedId = assignData.assigned_admin_id ? String(assignData.assigned_admin_id) : '';
+    const isOperatorChanged = canAssignOperator && selectedAssignedId !== '' && selectedAssignedId !== currentAssignedId;
+    const selectedStatus = isQueued ? '' : statusData.status;
+    const isOpenTicket = String(ticket.status || '').toLowerCase() === 'open';
+
+    if (isOperatorChanged && !selectedStatus && !isQueued && isOpenTicket && transitions.includes('on_proses')) {
+      setConfirmProcessOnAssignOpen(true);
+
+      return;
+    }
+
+    submitMainForm(selectedStatus);
+  };
+
+  const handleConfirmProcessOnAssign = (shouldProcess: boolean) => {
+    setConfirmProcessOnAssignOpen(false);
+    submitMainForm(shouldProcess ? 'on_proses' : '', shouldProcess ? 'yes' : 'no');
+  };
+
+  const selectedOperator = operators?.find((op) => String(op.id) === String(assignData.assigned_admin_id));
+  const selectedOperatorName = selectedOperator?.name || selectedOperator?.username || '';
 
  const renderFormValue = (field: FormField) =>
    renderSubmissionFieldValue(field, {
@@ -968,7 +1021,9 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
                                 </option>
                               ))}
                             </select>
-                            {errorsStatus.status && <p className="text-red-500 text-sm">{errorsStatus.status}</p>}
+                            {(errorsStatus.status || pageErrors?.status) && (
+                              <p className="text-red-500 text-sm">{errorsStatus.status || pageErrors?.status}</p>
+                            )}
                           </div>
                         )}
 
@@ -984,7 +1039,9 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
                             onChange={e => setStatusData('catatan', e.target.value)}
                             placeholder="Catatan admin (opsional)..."
                           />
-                          {errorsStatus.catatan && <p className="text-red-500 text-sm">{errorsStatus.catatan}</p>}
+                          {(errorsStatus.catatan || pageErrors?.catatan) && (
+                            <p className="text-red-500 text-sm">{errorsStatus.catatan || pageErrors?.catatan}</p>
+                          )}
                           <p className="text-xs text-slate-500">
                             Lampiran tambahan dikirim melalui tab Pesan.
                           </p>
@@ -1236,6 +1293,28 @@ export default function TicketDetail({ ticket, formFields, operators, isSubmitte
          });
        }}
      />
+
+     <Dialog open={confirmProcessOnAssignOpen} onOpenChange={setConfirmProcessOnAssignOpen}>
+       <DialogContent className="sm:max-w-sm">
+         <DialogHeader>
+           <DialogTitle>Langsung jadi Proses?</DialogTitle>
+           <DialogDescription className="pt-1">
+             {selectedOperatorName
+               ? `Operator ${selectedOperatorName} akan ditugaskan ke tiket ini. Apakah status tiket langsung diubah menjadi Diproses?`
+               : 'Operator akan ditugaskan ke tiket ini. Apakah status tiket langsung diubah menjadi Diproses?'}
+             {' '}Jika operator masih menangani tiket lain, tiket akan masuk antrean.
+           </DialogDescription>
+         </DialogHeader>
+         <DialogFooter>
+           <Button type="button" variant="outline" onClick={() => handleConfirmProcessOnAssign(false)}>
+             Tidak
+           </Button>
+           <Button type="button" onClick={() => handleConfirmProcessOnAssign(true)}>
+             Ya
+           </Button>
+         </DialogFooter>
+       </DialogContent>
+     </Dialog>
    </AdminLayout>
  );
 }

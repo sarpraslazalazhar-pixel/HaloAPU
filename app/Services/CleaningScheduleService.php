@@ -7,6 +7,7 @@ use App\Models\CleaningArea;
 use App\Models\CleaningLog;
 use App\Models\CleaningLogAttachment;
 use App\Models\CleaningSchedule;
+use App\Models\Ticket;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -629,5 +630,235 @@ class CleaningScheduleService
                 'search' => $filters['search'] ?? null,
             ],
         ];
+    }
+
+    /**
+     * Data papan monitoring harian per ruangan/jadwal aktif (termasuk yang belum discan)
+     * beserta daftar tiket aktif yang dilaporkan petugas OB.
+     *
+     * @param  array<string, mixed>  $filters  date_from, date_to, floor, area_id, ob_admin_id, search
+     * @return array<string, mixed>
+     */
+    public function buildDailyBoardData(array $filters, ?Admin $viewer = null, bool $useWebAttachmentUrls = false): array
+    {
+        $boardDateStr = ! empty($filters['date_to'])
+            ? (string) $filters['date_to']
+            : (! empty($filters['date_from']) ? (string) $filters['date_from'] : $this->now()->toDateString());
+        $boardDate = Carbon::createFromFormat('Y-m-d', $boardDateStr, $this->tz())->startOfDay();
+
+        $areaIdFilter = ! empty($filters['area_id']) ? (int) $filters['area_id'] : null;
+        $areaIds = null;
+        if ($areaIdFilter !== null) {
+            $area = CleaningArea::withTrashed()->find($areaIdFilter);
+            $areaIds = $area ? array_merge([$area->id], $area->descendantIds()) : [0];
+        }
+
+        $floorFilter = isset($filters['floor']) && trim((string) $filters['floor']) !== ''
+            ? trim((string) $filters['floor'])
+            : null;
+        $obFilter = ! empty($filters['ob_admin_id']) ? (int) $filters['ob_admin_id'] : null;
+        $searchNeedle = isset($filters['search']) && trim((string) $filters['search']) !== ''
+            ? mb_strtolower(trim((string) $filters['search']))
+            : null;
+
+        $schedules = $this->resolveActiveSchedulesForDate($boardDate, null, null)
+            ->load(['assignedAdmin:id,name,username']);
+
+        $logsBySchedule = CleaningLog::query()
+            ->whereIn('cleaning_schedule_id', $schedules->pluck('id'))
+            ->whereDate('scheduled_date', $boardDate->toDateString())
+            ->with(['area.parent', 'schedule', 'obAdmin', 'items.task', 'attachments'])
+            ->withCount([
+                'attachments',
+                'items as total_items_count',
+                'items as checked_items_count' => fn ($q) => $q->where('is_checked', true),
+            ])
+            ->get()
+            ->keyBy('cleaning_schedule_id');
+
+        $zones = $schedules->map(function (CleaningSchedule $schedule) use ($boardDate, $logsBySchedule, $useWebAttachmentUrls) {
+            $log = $logsBySchedule->get($schedule->id);
+            $window = $schedule->windowFor($boardDate);
+            $status = $log?->status ?? 'pending';
+            $totalTasks = $schedule->tasks->count();
+            $checkedByTask = $log
+                ? $log->items->pluck('is_checked', 'cleaning_task_id')
+                : collect();
+            $checkedCount = $log
+                ? (int) ($log->checked_items_count ?? $log->items->where('is_checked', true)->count())
+                : 0;
+
+            $logPayload = null;
+            if ($log) {
+                $logPayload = $this->logPayload($log, true);
+                if ($useWebAttachmentUrls && ! empty($logPayload['attachments'])) {
+                    $logPayload['attachments'] = collect($logPayload['attachments'])->map(fn (array $att) => [
+                        ...$att,
+                        'url' => route('admin.cleaning.attachments.stream', $att['id']),
+                    ])->values()->all();
+                }
+            }
+
+            return [
+                'schedule_id' => $schedule->id,
+                'schedule_title' => $schedule->title,
+                'frequency' => $schedule->frequency,
+                'start_time' => Carbon::parse($schedule->start_time)->format('H:i'),
+                'deadline_time' => Carbon::parse($schedule->deadline_time)->format('H:i'),
+                'window_deadline' => $this->fmt($window['deadline']),
+                'max_duration_minutes' => $schedule->max_duration_minutes,
+                'status' => $status,
+                'late_reason' => $log?->late_reason,
+                'assigned_ob' => $schedule->assignedAdmin
+                    ? ['id' => $schedule->assignedAdmin->id, 'name' => $schedule->assignedAdmin->name ?: $schedule->assignedAdmin->username]
+                    : null,
+                'ob' => $log?->obAdmin
+                    ? ['id' => $log->obAdmin->id, 'name' => $log->obAdmin->name ?: $log->obAdmin->username]
+                    : null,
+                'area' => $schedule->area ? $this->areaPayload($schedule->area) : null,
+                'checked_items_count' => $checkedCount,
+                'total_items_count' => $totalTasks,
+                'photos_count' => $log ? (int) ($log->attachments_count ?? $log->attachments->count()) : 0,
+                'scanned_at' => $this->fmt($log?->scanned_at),
+                'completed_at' => $this->fmt($log?->completed_at),
+                'notes' => $log?->notes,
+                'tasks' => $schedule->tasks->map(fn ($task) => [
+                    'id' => $task->id,
+                    'name' => $task->name,
+                    'is_checked' => (bool) ($checkedByTask->get($task->id) ?? false),
+                ])->values()->all(),
+                'log' => $logPayload,
+            ];
+        })->filter(function (array $zone) use ($areaIds, $floorFilter, $obFilter, $searchNeedle) {
+            if ($areaIds !== null && ! in_array((int) ($zone['area']['id'] ?? 0), $areaIds, true)) {
+                return false;
+            }
+            if ($floorFilter !== null && ($zone['area']['floor_or_building'] ?? null) !== $floorFilter) {
+                return false;
+            }
+            if ($obFilter !== null) {
+                $matchesLog = (int) ($zone['ob']['id'] ?? 0) === $obFilter;
+                $matchesAssigned = (int) ($zone['assigned_ob']['id'] ?? 0) === $obFilter;
+                if (! $matchesLog && ! $matchesAssigned) {
+                    return false;
+                }
+            }
+            if ($searchNeedle !== null) {
+                $haystack = mb_strtolower(implode(' ', [
+                    $zone['area']['name'] ?? '',
+                    $zone['area']['full_name'] ?? '',
+                    $zone['area']['code'] ?? '',
+                    $zone['area']['floor_or_building'] ?? '',
+                    $zone['schedule_title'] ?? '',
+                    $zone['ob']['name'] ?? '',
+                    $zone['assigned_ob']['name'] ?? '',
+                ]));
+                if (! str_contains($haystack, $searchNeedle)) {
+                    return false;
+                }
+            }
+
+            return true;
+        })->sortBy(fn (array $z) => implode('|', [
+            (string) ($z['area']['floor_or_building'] ?? 'zzz'),
+            (string) ($z['area']['parent_name'] ?? ''),
+            (string) ($z['area']['name'] ?? ''),
+            (string) ($z['start_time'] ?? ''),
+        ]))->values();
+
+        $total = $zones->count();
+        $onTime = $zones->where('status', CleaningLog::STATUS_ON_TIME)->count();
+        $late = $zones->where('status', CleaningLog::STATUS_LATE)->count();
+        $inProgress = $zones->where('status', CleaningLog::STATUS_IN_PROGRESS)->count();
+        $missed = $zones->where('status', CleaningLog::STATUS_MISSED)->count();
+        $pending = $zones->where('status', 'pending')->count();
+
+        $obTicketsPayload = $this->buildActiveObTicketsPayload($viewer);
+
+        return [
+            'date' => $boardDate->toDateString(),
+            'generated_at' => $this->now()->format('H:i:s'),
+            'summary' => [
+                'total' => $total,
+                'completed_on_time' => $onTime,
+                'completed_late' => $late,
+                'completed_total' => $onTime + $late,
+                'in_progress' => $inProgress,
+                'missed' => $missed,
+                'pending' => $pending,
+                'attention_count' => $inProgress + $late + $missed,
+                'sla_percent' => $total > 0 ? (int) round(($onTime / $total) * 100) : 0,
+            ],
+            'zones' => $zones->all(),
+            'ob_tickets' => $obTicketsPayload['items'],
+            'ob_tickets_count' => $obTicketsPayload['total'],
+        ];
+    }
+
+    /** @return array{total: int, items: array<int, array<string, mixed>>} */
+    private function buildActiveObTicketsPayload(?Admin $viewer): array
+    {
+        $obWorkerIds = Admin::query()->cleaningWorkers()->pluck('id')->all();
+        if ($obWorkerIds === []) {
+            return ['total' => 0, 'items' => []];
+        }
+
+        $baseQuery = Ticket::query()
+            ->whereIn('created_by_admin_id', $obWorkerIds)
+            ->whereIn('status', ['open', 'on_proses', 'pending', 'need_revision']);
+
+        $total = (clone $baseQuery)->count();
+        $tickets = $baseQuery
+            ->with([
+                'unit:id,nama_unit',
+                'subUnit:id,nama_layanan',
+                'createdByAdmin:id,name,username',
+                'assignedAdmin:id,name,username',
+            ])
+            ->orderByDesc('created_at')
+            ->limit(12)
+            ->get();
+
+        $items = $tickets->map(function (Ticket $ticket) use ($viewer) {
+            $snippet = $this->extractTicketSnippet($ticket->form_data);
+            $canOpen = $viewer !== null
+                && ($ticket->isAccessibleBy($viewer) || $viewer->hasRole(['Admin', 'admin']));
+
+            return [
+                'id' => $ticket->id,
+                'formatted_id' => $ticket->formatted_id,
+                'status' => $ticket->status,
+                'unit_name' => $ticket->unit?->nama_unit,
+                'sub_unit_name' => $ticket->subUnit?->nama_layanan,
+                'snippet' => $snippet,
+                'reporter_name' => $ticket->createdByAdmin?->name ?? $ticket->createdByAdmin?->username ?? '-',
+                'assigned_name' => $ticket->assignedAdmin?->name ?? $ticket->assignedAdmin?->username,
+                'created_at' => $this->fmt($ticket->created_at),
+                'url' => $canOpen ? route('admin.tiket.show', $ticket->id) : null,
+            ];
+        })->values()->all();
+
+        return ['total' => $total, 'items' => $items];
+    }
+
+    private function extractTicketSnippet(mixed $formData): ?string
+    {
+        if (! is_array($formData)) {
+            return null;
+        }
+
+        foreach ($formData as $value) {
+            if (! is_string($value)) {
+                continue;
+            }
+            $clean = trim(strip_tags($value));
+            if ($clean === '' || filter_var($clean, FILTER_VALIDATE_URL)) {
+                continue;
+            }
+
+            return Str::limit($clean, 120);
+        }
+
+        return null;
     }
 }

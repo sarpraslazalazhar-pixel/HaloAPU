@@ -21,6 +21,11 @@ interface Role {
  name: string;
 }
 
+interface PermissionItem {
+ id: number;
+ name: string;
+}
+
 interface SubUnit {
  id: number;
  nama_layanan: string;
@@ -45,6 +50,7 @@ interface Admin {
  devices_count?: number;
  created_at: string;
  roles: Role[];
+ permissions?: PermissionItem[];
  sub_units: SubUnit[];
  units: Unit[];
 }
@@ -76,9 +82,13 @@ function generateRandomPassword(): string {
  const digits = '23456789';
  const symbols = '!@#$%&*';
  let pwd = '';
+
  for (let i = 0; i < 6; i++) pwd += letters[Math.floor(Math.random() * letters.length)];
+
  for (let i = 0; i < 3; i++) pwd += digits[Math.floor(Math.random() * digits.length)];
+
  for (let i = 0; i < 2; i++) pwd += symbols[Math.floor(Math.random() * symbols.length)];
+
  return pwd.split('').sort(() => Math.random() - 0.5).join('');
 }
 
@@ -102,6 +112,7 @@ export default function ManajemenOperatorIndex({ admins, roles, subUnits, units,
  sub_units: [] as number[],
  // SAFETY: units stores assigned unit IDs as an array of numbers.
  units: [] as number[],
+ can_cleaning_checklist: false,
  });
 
  const handleGeneratePassword = () => {
@@ -138,6 +149,7 @@ export default function ManajemenOperatorIndex({ admins, roles, subUnits, units,
  no_wa: admin.no_wa || '',
  sub_units: admin.sub_units ? admin.sub_units.map(su => su.id) : [],
  units: admin.units ? admin.units.map(u => u.id) : [],
+ can_cleaning_checklist: Boolean(admin.permissions?.some(p => p.name === 'akses-checklist-kebersihan')),
  });
  setOpen(true);
  };
@@ -293,10 +305,17 @@ export default function ManajemenOperatorIndex({ admins, roles, subUnits, units,
  )}
  </td>
  <td className="p-3 align-top">
+ <div className="flex flex-wrap gap-1">
  <Badge variant="outline" className="bg-primary/5 text-primary border-primary/20">
  <Shield className="h-3 w-3 mr-1" />
  {admin.roles?.[0]?.name || '-'}
  </Badge>
+ {admin.permissions?.some(p => p.name === 'akses-checklist-kebersihan') && (
+ <Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200 text-[10px]">
+ Scan & Checklist OB
+ </Badge>
+ )}
+ </div>
  </td>
  <td className="p-3 align-top">
                     <div className="flex flex-wrap gap-1">
@@ -515,6 +534,24 @@ export default function ManajemenOperatorIndex({ admins, roles, subUnits, units,
                 </label>
               ))}
             </div>
+          </div>
+
+          <div className="grid gap-2 border-t pt-4 mt-2">
+            <Label>Akses Tambahan Kebersihan (OB)</Label>
+            <label className="flex items-start gap-2.5 rounded-md border p-3 cursor-pointer hover:bg-slate-50">
+              <input
+                type="checkbox"
+                className="mt-0.5 rounded border-slate-300 text-primary focus:ring-primary"
+                checked={data.can_cleaning_checklist}
+                onChange={(e) => setData('can_cleaning_checklist', e.target.checked)}
+              />
+              <div>
+                <span className="text-sm font-medium text-slate-800 block">Izinkan Scan & Checklist Kebersihan (OB)</span>
+                <span className="text-xs text-muted-foreground">
+                  Pilih peran <strong>operator</strong> (atau Koordinator) + Tim <strong>GA</strong> agar akun tetap bisa menyetujui, memproses, dan menyelesaikan tiket GA seperti admin GA lain, ditambah hak scan QR dan isi checklist kebersihan di aplikasi Mobile.
+                </span>
+              </div>
+            </label>
           </div>
 
  <div className="grid gap-2 border-t pt-4 mt-2">

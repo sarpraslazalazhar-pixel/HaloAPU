@@ -58,6 +58,7 @@ class TicketWizardController extends Controller
             'general_attachments' => 'nullable|array|max:3',
             'general_attachments.*' => UploadValidation::attachmentRules(3072),
         ], array_merge(
+            ['form_data.required' => 'Isian formulir kosong. Muat ulang halaman lalu isi kembali formulir.'],
             UploadValidation::messages('attachments.*.*', 3, 3),
             UploadValidation::messages('general_attachments.*', 3, 3)
         ));
@@ -74,7 +75,7 @@ class TicketWizardController extends Controller
                 continue;
             }
             $fieldKey = (string) $field->id;
-            if (! isset($formData[$fieldKey]) || empty($formData[$fieldKey])) {
+            if ($this->isEmptyAnswer($formData[$fieldKey] ?? null)) {
                 return back()->withErrors([
                     'form_data.'.$fieldKey => "Field \"{$field->label}\" wajib diisi.",
                 ]);
@@ -234,5 +235,14 @@ class TicketWizardController extends Controller
         app(SparcIntegrationService::class)->notifyIfEligible($ticket, 'ticket.created');
 
         return redirect()->route('tiket.riwayat')->with('success', 'Tiket berhasil diajukan!');
+    }
+
+    /** Angka `0` adalah jawaban yang sah, jadi `empty()` tidak bisa dipakai di sini. */
+    private function isEmptyAnswer(mixed $value): bool
+    {
+        return match (true) {
+            is_string($value) => trim($value) === '',
+            default => $value === null || $value === false || $value === [],
+        };
     }
 }

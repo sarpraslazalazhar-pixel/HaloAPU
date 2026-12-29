@@ -435,10 +435,13 @@ class AuthController extends Controller
             'canAssignOperator' => (bool) $canAssignOperator,
             'roles' => $admin->getRoleNames()->values()->all(),
             'permissions' => $isSuperAdmin
-                ? \Spatie\Permission\Models\Permission::where('guard_name', 'admin')->pluck('name')->values()->all()
+                ? \Spatie\Permission\Models\Permission::where('guard_name', 'admin')
+                    ->when(! $admin->canChecklistCleaning(), fn ($q) => $q->where('name', '!=', 'akses-checklist-kebersihan'))
+                    ->pluck('name')->values()->all()
                 : $admin->getAllPermissions()->pluck('name')->values()->all(),
-            'isOb' => $admin->hasRole('ob'),
-            'isObReport' => $isSuperAdmin || $admin->hasRole('ob_report'),
+            'isOb' => $admin->canChecklistCleaning(),
+            'canChecklistCleaning' => $admin->canChecklistCleaning(),
+            'isObReport' => $admin->canManageCleaning(),
             'avatarUrl' => $avatarUrl ?? '',
             'avatar_url' => $avatarUrl ?? '',
             'avatar' => $avatarUrl ?? '',

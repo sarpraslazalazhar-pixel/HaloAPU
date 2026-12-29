@@ -238,7 +238,7 @@ export default function CleaningAreasIndex({
         name: string;
         floor_or_building: string;
         description: string;
-        sort_order: number;
+        sort_order: string;
         is_active: boolean;
     }>({
         parent_id: '',
@@ -246,7 +246,7 @@ export default function CleaningAreasIndex({
         name: '',
         floor_or_building: '',
         description: '',
-        sort_order: 0,
+        sort_order: '',
         is_active: true,
     });
 
@@ -303,7 +303,7 @@ export default function CleaningAreasIndex({
             name: '',
             floor_or_building: presetBuilding,
             description: '',
-            sort_order: 0,
+            sort_order: '',
             is_active: true,
         });
         setLocationOpen(true);
@@ -326,7 +326,7 @@ export default function CleaningAreasIndex({
             name: '',
             floor_or_building: parent.floor_or_building ?? '',
             description: '',
-            sort_order: 0,
+            sort_order: '',
             is_active: true,
         });
         setLocationOpen(true);
@@ -344,7 +344,7 @@ export default function CleaningAreasIndex({
             name: area.name,
             floor_or_building: area.floor_or_building ?? '',
             description: area.description ?? '',
-            sort_order: area.sort_order,
+            sort_order: area.sort_order > 0 ? String(area.sort_order) : '',
             is_active: area.is_active,
         });
         setLocationOpen(true);
@@ -354,7 +354,7 @@ export default function CleaningAreasIndex({
         const payload = {
             ...form.data,
             parent_id: form.data.parent_id ? Number(form.data.parent_id) : null,
-            sort_order: Number(form.data.sort_order) || 0,
+            sort_order: form.data.sort_order.trim() === '' ? 0 : Number(form.data.sort_order),
         };
 
         const applyServerErrors = (errs: Record<string, string>) => {
@@ -1013,8 +1013,9 @@ export default function CleaningAreasIndex({
                                     id="area-sort"
                                     type="number"
                                     min={0}
+                                    placeholder="0"
                                     value={form.data.sort_order}
-                                    onChange={(e) => form.setData('sort_order', Number(e.target.value) || 0)}
+                                    onChange={(e) => form.setData('sort_order', e.target.value)}
                                 />
                             </div>
                         </div>

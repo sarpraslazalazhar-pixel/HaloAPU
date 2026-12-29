@@ -728,6 +728,7 @@ class TicketController extends Controller
         $request->validate([
             'status' => 'required|string',
             'catatan' => 'nullable|string|max:1000',
+            'from_assign_prompt' => 'nullable|boolean',
             // Status changes no longer carry files: extra attachments go to chat.
             'general_attachments' => 'prohibited',
         ], [
@@ -740,7 +741,10 @@ class TicketController extends Controller
                 $request->status,
                 $request->catatan,
                 $admin,
-                []
+                [],
+                null,
+                false,
+                $request->boolean('from_assign_prompt'),
             );
         } catch (\InvalidArgumentException $e) {
             return redirect()->back()->with('error', $e->getMessage());
@@ -1027,11 +1031,12 @@ class TicketController extends Controller
             abort(403, 'Kamu tidak memiliki hak akses untuk menugaskan operator.');
         }
 
-        $request->validate([
+        $validated = $request->validate([
             'assigned_admin_id' => 'required|exists:admins,id',
+            'auto_process_decision' => 'nullable|in:yes,no',
         ]);
 
-        $operator = Admin::find($request->assigned_admin_id);
+        $operator = Admin::find($validated['assigned_admin_id']);
         if (! $operator) {
             return redirect()->back()->with('error', 'Petugas tidak ditemukan.');
         }
@@ -1041,7 +1046,12 @@ class TicketController extends Controller
         }
 
         try {
-            $assigned = TicketWorkQueue::assign($ticket, $operator, $admin);
+            $assigned = TicketWorkQueue::assign(
+                $ticket,
+                $operator,
+                $admin,
+                $validated['auto_process_decision'] ?? null,
+            );
         } catch (\InvalidArgumentException $e) {
             return redirect()->back()->with('error', $e->getMessage());
         }

@@ -28,12 +28,12 @@ class DashboardController extends Controller
             ? $q
             : $q->whereIn('tickets.id', Ticket::query()->incomingFor($admin)->select('tickets.id'));
 
-        // ── 1. Filter Bulan & Tahun (Nullable untuk mendukung "Semua Bulan" & "Semua Tahun") ──
-        $monthInput = $request->input('month');
-        $yearInput = $request->input('year');
-
-        $month = ($monthInput !== null && $monthInput !== '') ? (int) $monthInput : null;
-        $year = ($yearInput !== null && $yearInput !== '') ? (int) $yearInput : null;
+        // ── 1. Filter Bulan & Tahun ──
+        // Tahun selalu terisi (default tahun berjalan) agar ringkasan tiket dihitung per tahun,
+        // bukan akumulasi semua tahun. Bulan tetap opsional ("Semua Bulan" dalam tahun terpilih).
+        $monthInput = (int) $request->input('month');
+        $month = ($monthInput >= 1 && $monthInput <= 12) ? $monthInput : null;
+        $year = $this->resolveYear($request);
 
         // ── 2. Ringkasan Status Tiket (Mengikuti filter bulan & tahun jika aktif) ──
         $baseQuery = Ticket::query()->incomingFor($admin);
@@ -173,7 +173,7 @@ class DashboardController extends Controller
         // ── 6. Grafik Bulanan (Januari–Desember) — Cached 60 Detik per Tahun ──
         // Jika filter tahun tidak dipilih ("Semua Tahun"), fallback ke tahun berjalan (current year)
         // agar grafik bulanan tidak kosong saat dashboard pertama kali dimuat.
-        $chartYear = $year ?: (int) date('Y');
+        $chartYear = $year;
         $monthlyCacheKey = "admin_dashboard_monthly_{$chartYear}_{$adminKey}";
 
         $monthlyChartData = Cache::remember($monthlyCacheKey, 60, function () use ($chartYear, $unitNames, $admin) {
@@ -489,7 +489,7 @@ class DashboardController extends Controller
         });
 
         // Tren Kepatuhan SLA Bulanan (Januari–Desember) — Mengikuti Tahun Terpilih (Cached 60s)
-        $slaTrendYear = $year ?: (int) date('Y');
+        $slaTrendYear = $year;
         $slaTrendCacheKey = "admin_dashboard_sla_trend_{$slaTrendYear}_{$adminKey}";
         $slaTrendData = Cache::remember($slaTrendCacheKey, 60, function () use ($slaTrendYear, $respBreachSql, $resBreachSql, $slaClock, $scope) {
             $trendRaw = $scope(DB::table('ticket_sla_tracking')
@@ -577,11 +577,19 @@ class DashboardController extends Controller
             'slaTrendData' => $slaTrendData,
             'slaTrendYear' => $slaTrendYear,
             'slaFilters' => [
-                'period' => ($year && $month) ? sprintf('%04d-%02d', $year, $month) : ($year ? (string) $year : 'all'),
+                'period' => $month ? sprintf('%04d-%02d', $year, $month) : (string) $year,
                 'unitId' => $slaUnitId,
                 'year' => $year,
                 'month' => $month,
             ],
         ]);
+    }
+
+    private function resolveYear(Request $request): int
+    {
+        $currentYear = (int) now()->year;
+        $year = (int) $request->input('year');
+
+        return ($year >= 2000 && $year <= $currentYear + 1) ? $year : $currentYear;
     }
 }

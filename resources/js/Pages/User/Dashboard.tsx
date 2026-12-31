@@ -28,9 +28,10 @@ const itemVariants: Variants = {
   },
 };
 
-export default function Dashboard({ recentTickets = [], stats }: { recentTickets?: any[], stats?: any }) {
+export default function Dashboard({ recentTickets = [], stats, year }: { recentTickets?: any[], stats?: any, year?: number }) {
   const { auth } = usePage<any>().props;
   const user = auth?.user;
+  const statsYear = year ?? new Date().getFullYear();
 
   const STATUS_CARDS = [
     { label: 'Tiket Aktif', icon: FolderOpen, count: stats?.aktif || 0, bg: 'from-blue-500 to-blue-600', anim: 'group-hover:-translate-y-2 group-hover:rotate-12 group-hover:opacity-100' },
@@ -81,7 +82,9 @@ export default function Dashboard({ recentTickets = [], stats }: { recentTickets
         </motion.div>
 
         {/* Status Cards */}
-        <motion.div variants={itemVariants} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <motion.div variants={itemVariants} className="space-y-3">
+        <p className="text-sm font-medium text-muted-foreground">Ringkasan tiket tahun {statsYear}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {STATUS_CARDS.map((card) => {
             const Icon = card.icon;
 
@@ -105,6 +108,7 @@ export default function Dashboard({ recentTickets = [], stats }: { recentTickets
               </motion.div>
             );
           })}
+        </div>
         </motion.div>
 
         {/* Quick Actions */}

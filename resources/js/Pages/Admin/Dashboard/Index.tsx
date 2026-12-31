@@ -198,8 +198,10 @@ export default function DashboardIndex({
         filters?.month !== null && filters?.month !== undefined ? String(filters.month) : ''
     );
 
+    const currentYearNum = new Date().getFullYear();
+
     const [year, setYear] = useState<string>(
-        filters?.year !== null && filters?.year !== undefined ? String(filters.year) : ''
+        filters?.year !== null && filters?.year !== undefined && filters?.year !== '' ? String(filters.year) : String(currentYearNum)
     );
 
     const [selectedUnit, setSelectedUnit] = useState<string>('');
@@ -251,15 +253,14 @@ export default function DashboardIndex({
         })),
     ];
 
-    const currentYearNum = new Date().getFullYear();
+    const years = Array.from({ length: 5 }, (_, i) => ({
+        value: String(currentYearNum - i),
+        label: String(currentYearNum - i),
+    }));
 
-    const years = [
-        { value: '', label: 'Semua Tahun' },
-        ...Array.from({ length: 5 }, (_, i) => ({
-            value: String(currentYearNum - i),
-            label: String(currentYearNum - i),
-        })),
-    ];
+    if (!years.some((y) => y.value === year)) {
+        years.push({ value: year, label: year });
+    }
 
     // Data chart aman untuk LazyECharts
     const safeDailyChartData = Array.isArray(dailyChartData) ? dailyChartData : [];
@@ -567,7 +568,7 @@ export default function DashboardIndex({
                     <CardHeader className="pb-3">
                         <div className="flex items-center justify-between">
                             <CardTitle className="text-sm font-semibold">
-                                Grafik {chartMode === 'tahunan' ? 'Tahunan' : `Bulanan${year ? ` (${year})` : ` (${currentYearNum})`}`}
+                                Grafik {chartMode === 'tahunan' ? 'Tahunan' : `Bulanan (${year})`}
                             </CardTitle>
                             <div className="flex gap-1">
                                 <Button
@@ -774,11 +775,11 @@ export default function DashboardIndex({
             {(() => {
                 const selectedMonthObj = months.find((m) => m.value === month);
 
-                const slaPeriodLabel = (year && month)
+                const slaPeriodLabel = month
                     ? `${selectedMonthObj?.label || ''} ${year}`
-                    : (year ? `Tahun ${year}` : (month ? `${selectedMonthObj?.label || ''} (Semua Tahun)` : 'Semua Periode'));
+                    : `Tahun ${year}`;
 
-                const trendYearDisplay = slaTrendYear || (year ? String(year) : String(currentYearNum));
+                const trendYearDisplay = slaTrendYear || year;
 
                 return (
                     <section className="space-y-6">

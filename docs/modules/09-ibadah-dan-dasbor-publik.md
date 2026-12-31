@@ -17,18 +17,18 @@ Modul ini menyediakan pusat ringkasan visual dan utilitas harian bagi pengguna m
 
 ### 2.1 Dasbor User (`/dashboard`) & Halaman FAQ (`/faq`)
 - **Dasbor User (`User\DashboardController::index()`, render `User/Dashboard`)**:
-  - Menampilkan 4 kartu ringkasan status tiket milik user (`aktif`, `diproses`, `selesai`, `ditolak`), 5 pengajuan tiket terbaru (`recentTickets`), tombol *Quick Actions* (`/tiket/buat`, `/tiket/buat-banyak`, `/tiket/riwayat`, `/csat/riwayat`, `/monitor`), sapaan berbasis waktu, serta widget `IbadahHubCard`.
+  - Menampilkan 4 kartu ringkasan status tiket milik user (`aktif`, `diproses`, `selesai`, `ditolak`) yang dihitung **per tahun** (query opsional `?year=`, default tahun berjalan; prop `year` ditampilkan sebagai label "Ringkasan tiket tahun ..."), 5 pengajuan tiket terbaru (`recentTickets`), tombol *Quick Actions* (`/tiket/buat`, `/tiket/buat-banyak`, `/tiket/riwayat`, `/csat/riwayat`, `/monitor`), sapaan berbasis waktu, serta widget `IbadahHubCard`.
 - **Halaman FAQ (`GET /faq`, render `User/Faq`)**:
   - Menyajikan daftar tanya-jawab statis berkategori (*Semua*, *Akun & Umum*, *Pengajuan Tiket*, *SLA & Jam Kerja*, *Peminjaman Aset*, *Penilaian CSAT*) dengan fitur pencarian di sisi klien.
 
 ### 2.2 Dasbor Admin (`/admin/dashboard`)
 - **Agregasi & Visualisasi (`Admin\DashboardController::index()`, render `Admin/Dashboard/Index`)**:
-  - Mendukung filter opsional `month` dan `year` (termasuk mode *Semua Bulan* / *Semua Tahun*), serta cakupan data otomatis mengikuti `Ticket::incomingFor($admin)` (Super Admin melihat seluruh unit).
+  - Filter `year` selalu aktif (default tahun berjalan; opsi *Semua Tahun* dihapus sehingga ringkasan tiket tidak lagi mengakumulasi semua tahun), sedangkan `month` tetap opsional (*Semua Bulan* dalam tahun terpilih). Nilai `year` di luar rentang `2000..tahun berjalan+1` dikembalikan ke tahun berjalan. Cakupan data otomatis mengikuti `Ticket::incomingFor($admin)` (Super Admin melihat seluruh unit).
   - Menampilkan ringkasan `totalTickets`, `statusCounts` (`open`, `on_proses`, `pending`, `solve`, `reject`), *Top 5 Pengaju Tiket* (`topUsers`, `topUsersAll`), tiket perlu tindak lanjut (`followUpTickets` status `open`/`pending` maks 10), tiket ditugaskan ke admin ini (`assignedToMeTickets`), tren CSAT (`csatTrend`), grafik ECharts bulanan/tahunan/harian per unit (`monthlyChartData`, `yearlyChartData`, `dailyChartData`, `subUnitChartData`), serta blok metrik SLA (`responseCompliance`, `resolutionCompliance`, `activeBreach`, `activeWarning`, `slaPieChartData`, `slaBarChartData`, `slaTrendData`), dilengkapi widget `IbadahHubCard`.
 
 ### 2.3 Dasbor API Mobile (`Api\DashboardApiController::index()`)
 - Endpoint `GET /api/dashboard` (guard `auth:sanctum`):
-  - Mengembalikan ringkasan `stats` (`menunggu`, `diproses`, `selesai`, `ditolak`, `aktif`), 5 `recentTickets` terbaru (dengan mapping status Flutter dan data CSAT), serta daftar `assignedToMe` khusus bila aktor adalah `Admin`.
+  - Mengembalikan `year` dan ringkasan `stats` (`menunggu`, `diproses`, `selesai`, `ditolak`, `aktif`) yang dihitung **per tahun** (query opsional `?year=`, default tahun berjalan), 5 `recentTickets` terbaru (dengan mapping status Flutter dan data CSAT), serta daftar `assignedToMe` khusus bila aktor adalah `Admin`.
 
 ### 2.4 Layar TV Dashboard Publik (`/tv`)
 - **Token-Protected Public Display (`TvDashboardController::index()`, render `Tv/Index`)**:
@@ -86,6 +86,7 @@ Modul ini menyediakan pusat ringkasan visual dan utilitas harian bagi pengguna m
 - **Environment & Konfigurasi**: `TV_DASHBOARD_TOKEN` (`.env`) / `tv_dashboard_token` (`SystemConfig`).
 - **CSP & Permissions (`SecurityHeaders`)**: Pastikan koneksi client ke `api.myquran.com`, `equran.id`, `api.bigdatacloud.net`, dan `nominatim.openstreetmap.org` tetap diizinkan oleh `connect-src 'self' ws: wss: https:`, serta `Permissions-Policy` mengizinkan `geolocation=(self)`.
 - **Test Terkait**:
+  - `tests/Feature/DashboardYearlyStatsTest.php`
   - `tests/Feature/IbadahRoutesTest.php`
   - `tests/Unit/Frontend/quranTajwid.test.mts` (`node --test`)
   - `tests/Unit/Frontend/dzikirYazidJawas.test.mts` (`node --test`)
@@ -104,6 +105,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-31 | `Feat` | Ringkasan total tiket dasbor kini per tahun (default tahun berjalan) di Dasbor User, Dasbor Admin (opsi *Semua Tahun* dihapus), dan `GET /api/dashboard` untuk mobile (query `?year=`, respons menyertakan `year`). | `User/Admin/Api DashboardController`, `User/Dashboard.tsx`, `Admin/Dashboard/Index.tsx`, `DashboardYearlyStatsTest.php` |
 | 2026-12-17 | `Feat` | Penambahan deteksi lokasi GPS otomatis pada Jadwal Shalat (Web & Mobile, User & Admin) dengan pencocokan kota/kabupaten Kemenag RI dan pembaruan `Permissions-Policy` `geolocation=(self)`. | `ibadahLocation.ts`, `ibadahApi.ts`, `PrayerScheduleView.tsx`, `SecurityHeaders.php`, `ibadahLocation.test.mts` |
 | 2026-12-16 | `Feat` | Penyesuaian otomatis tab Dzikir Pagi (Subuh s.d. sebelum Ashar) dan Dzikir Petang (Ashar s.d. sebelum Subuh) mengikuti jadwal shalat lokal pada dashboard dan halaman dzikir Web & Mobile. | `ibadahPeriod.ts`, `ibadahStorage.ts`, `DzikirView.tsx`, `IbadahHubCard.tsx` |
 | 2026-12-16 | `Feat` | Pembaruan header navigasi cepat Dzikir Pagi & Petang dengan nama doa/surat (*auto-scroll*), badge kategori, serta pemisahan judul khusus Pagi dan Petang di Web & Mobile (User & Admin). | `dzikirYazidJawas.ts`, `DzikirView.tsx`, `dzikirYazidJawas.test.mts` |

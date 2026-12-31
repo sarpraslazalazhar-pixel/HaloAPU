@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Ticket;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 class DashboardApiController extends Controller
 {
@@ -22,8 +23,16 @@ class DashboardApiController extends Controller
             $query->where('user_id', $user->id);
         }
 
-        // Ticket counts by status
+        // Ringkasan status dihitung per tahun (query `?year=`, default tahun berjalan).
+        $currentYear = (int) now()->year;
+        $year = (int) $request->input('year');
+        $year = ($year >= 2000 && $year <= $currentYear + 1) ? $year : $currentYear;
+
         $ticketCounts = (clone $query)
+            ->whereBetween('created_at', [
+                Carbon::create($year)->startOfYear(),
+                Carbon::create($year)->endOfYear(),
+            ])
             ->selectRaw('status, count(*) as total')
             ->groupBy('status')
             ->pluck('total', 'status')
@@ -108,6 +117,7 @@ class DashboardApiController extends Controller
 
         return response()->json([
             'data' => [
+                'year' => $year,
                 'stats' => $stats,
                 'recentTickets' => $recentTickets,
                 'assignedToMe' => $assignedToMe,
